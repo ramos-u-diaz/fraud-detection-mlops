@@ -9,10 +9,11 @@ An end-to-end MLOps project that trains fraud detection models on payment transa
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"            # installs the fraud_detection package and dev tools
-pytest                             # run the tests
-python -m fraud_detection.data     # load a sample of data/raw/ and print a summary
-jupyter lab notebooks/01_eda.ipynb # exploratory analysis
+python -m pip install -e ".[dev,notebook]"  # the fraud_detection package, test tools and Jupyter
+python -m pytest                             # run the tests
+python -m ruff check .                       # lint: catch bugs and style problems
+python -m fraud_detection.data               # load a sample of data/raw/ and print a summary
+python -m jupyter lab notebooks/01_eda.ipynb # exploratory analysis
 ```
 
 Settings such as the data source and bucket name live in `src/fraud_detection/config.py` and can be overridden with `FRAUD_*` environment variables, for example `FRAUD_DATA_SOURCE=s3`.

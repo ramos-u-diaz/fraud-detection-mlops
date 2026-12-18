@@ -2,6 +2,21 @@
 
 An end-to-end MLOps project that trains fraud detection models on payment transactions and scores new transactions in real time on AWS. Transactions stream through Kinesis, a containerized Lambda scores each one with a TensorFlow model, results land in DynamoDB, high-risk transactions trigger an SNS alert, and a Streamlit dashboard shows what the pipeline is doing. Model experiments are tracked in MLflow, drift is monitored with CloudWatch, and every push to `main` rebuilds and redeploys the Lambda through GitHub Actions.
 
+> **Second pass in progress.** The project is being rebuilt stage by stage, one pull request at a time. See [docs/roadmap.md](docs/roadmap.md) for the plan. New, tested code lives in the `fraud_detection` package under `src/fraud_detection/`.
+
+## Quick start (second pass)
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"            # installs the fraud_detection package and dev tools
+pytest                             # run the tests
+python -m fraud_detection.data     # load a sample of data/raw/ and print a summary
+jupyter lab notebooks/01_eda.ipynb # exploratory analysis
+```
+
+Settings such as the data source and bucket name live in `src/fraud_detection/config.py` and can be overridden with `FRAUD_*` environment variables, for example `FRAUD_DATA_SOURCE=s3`.
+
 ## Architecture
 
 ```mermaid
@@ -70,11 +85,14 @@ fraud-detection-mlops/
 │   │   ├── export_model.py          # Phase 3: push best MLP from MLflow to S3
 │   │   ├── lambda_function.py       # Phase 3: Kinesis-triggered scoring function
 │   │   └── simulate_transactions.py # Phase 3: send test transactions to Kinesis
-│   └── monitoring/drift_detector.py # Phase 5: drift checks and CloudWatch metrics
+│   ├── monitoring/drift_detector.py # Phase 5: drift checks and CloudWatch metrics
+│   └── fraud_detection/             # Second pass: the rebuilt, tested package
 ├── models/                          # Exported MLP (SavedModel and .h5)
 ├── Dockerfile                       # Lambda container image
 ├── requirements_lambda.txt          # Dependencies baked into the Lambda image
-└── tests/                           # Placeholder for tests
+├── docs/roadmap.md                  # Second pass: stage-by-stage plan
+├── pyproject.toml                   # Package definition and dependencies
+└── tests/                           # Unit tests (pytest)
 ```
 
 ## How It Works
@@ -112,7 +130,7 @@ The Lambda is configured with environment variables: `BUCKET_NAME`, `MODEL_PREFI
 
 ### Phase 4: CI/CD with GitHub Actions (`.github/workflows/deploy.yml`)
 
-Every push to `main` that changes code builds the Lambda Docker image, pushes it to the `fraud-scoring` ECR repository, and updates the `fraud-scoring` Lambda to the new image. Changes to Markdown files, notebooks and data are ignored, so documentation edits do not trigger a deploy. The workflow needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
+Every push to `main` that changes the Lambda's code (`src/serving/lambda_function.py`, `Dockerfile` or `requirements_lambda.txt`) builds the Lambda Docker image, pushes it to the `fraud-scoring` ECR repository, and updates the `fraud-scoring` Lambda to the new image. Other changes, such as docs, notebooks, tests and the `fraud_detection` package, do not trigger a deploy. The workflow can also be started by hand from the Actions tab. The workflow needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 
 ### Phase 5: Drift detection and monitoring (`src/monitoring/drift_detector.py`)
 
@@ -191,7 +209,7 @@ streamlit run dashboard/app.py                # open the dashboard
 - `amt_diff_from_card_avg` is set to 0 at inference time; a feature store with per-card history would make it real.
 - The training-time scaler is fit before the train/validation split, which leaks a little validation information.
 - Drift detection currently checks the fraud-flag rate only; per-feature drift (for example PSI or KS tests) is a natural next step.
-- `tests/` is empty; unit tests for feature engineering and the Lambda handler would let CI catch breakages before deploy.
+- Tests so far cover config and data loading only; feature engineering and the Lambda handler get tests in later stages.
 
 ## License
 

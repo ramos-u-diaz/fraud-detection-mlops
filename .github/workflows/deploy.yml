@@ -3,12 +3,16 @@ name: Deploy Fraud Detection Pipeline
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'README.md'
-      - '**.md'
-      - 'notebooks/**'
-      - 'data/**'
-      
+    # Only redeploy when something that goes into the Lambda image changes.
+    # Merging a notebook, a test or a new module under src/fraud_detection
+    # no longer rebuilds and redeploys production.
+    paths:
+      - 'src/serving/lambda_function.py'
+      - 'Dockerfile'
+      - 'requirements_lambda.txt'
+  # Adds a "Run workflow" button on the Actions tab for a manual deploy.
+  workflow_dispatch:
+
 env:
   AWS_REGION: us-east-2
   ECR_REPOSITORY: fraud-scoring

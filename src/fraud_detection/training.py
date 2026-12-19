@@ -46,10 +46,12 @@ import pandas as pd
 from fraud_detection.config import REPO_ROOT, Settings, get_settings
 from fraud_detection.evaluate import Costs, best_threshold, decision_metrics, ranking_metrics
 from fraud_detection.prepare import git_commit
+from fraud_detection.scorer import FraudScorer, FraudScorerPyfunc
 
 MODELS = ("logreg", "xgboost")
 IMBALANCE = ("none", "class_weight", "smote")
 EXPERIMENT_NAME = "fraud-detection-v2"
+SCORER_ARTIFACT = "fraud_scorer"  # name of the logged MLflow model inside each run
 DEFAULT_TRACKING_URI = f"sqlite:///{(REPO_ROOT / 'mlflow.db').as_posix()}"
 
 
@@ -120,6 +122,7 @@ def train(
 ) -> dict:
     """Train one model, choose its threshold on validation, log it all to MLflow."""
     import mlflow
+    import mlflow.pyfunc
 
     settings = settings or get_settings()
     costs = costs or Costs()
@@ -183,17 +186,46 @@ def train(
         for split_name, metrics in results.items():
             mlflow.log_metrics({f"{split_name}_{k}": v for k, v in metrics.items()})
 
+        # Stage 5: log preprocessing + model + threshold as one MLflow model,
+        # so the Model Registry can version it and serving can load it whole.
+        scorer = FraudScorer(
+            preprocessor=joblib.load(prepared_dir / "preprocessor.joblib"),
+            model=model,
+            threshold=threshold,
+            info={
+                "run_id": run.info.run_id,
+                "model": model_name,
+                "imbalance": imbalance,
+                "costs": vars(costs),
+                "validation": results["validation"],
+                "data": {k: prepared_meta.get(k) for k in ("created_at", "git_commit", "split")},
+            },
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_dir = Path(tmp)
-            joblib.dump(model, tmp_dir / "model.joblib")
-            (tmp_dir / "threshold.json").write_text(
-                json.dumps({"threshold": threshold, "costs": vars(costs)}, indent=2)
+            scorer_path = Path(tmp) / "scorer.joblib"
+            joblib.dump(scorer, scorer_path)
+            mlflow.pyfunc.log_model(
+                name=SCORER_ARTIFACT,
+                python_model=FraudScorerPyfunc(),
+                artifacts={"scorer": str(scorer_path)},
+                pip_requirements=_serving_requirements(),
+                # Ship this package's code with the model, so loading it does
+                # not depend on the fraud_detection package being installed.
+                code_paths=[str(Path(__file__).parent)],
             )
-            mlflow.log_artifacts(str(tmp_dir), artifact_path="model")
-            mlflow.log_artifact(str(prepared_dir / "metadata.json"), artifact_path="data")
+        mlflow.log_dict({"threshold": threshold, "costs": vars(costs)}, "threshold.json")
+        mlflow.log_artifact(str(prepared_dir / "metadata.json"), artifact_path="data")
 
         results["run_id"] = run.info.run_id
     return results
+
+
+def _serving_requirements() -> list[str]:
+    """Libraries (pinned to the versions used now) needed to load the scorer."""
+    from importlib.metadata import version
+
+    packages = ["scikit-learn", "pandas", "numpy", "xgboost", "joblib"]
+    return [f"{p}=={version(p)}" for p in packages]
 
 
 def _loggable(value) -> bool:

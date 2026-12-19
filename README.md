@@ -17,6 +17,9 @@ python -m fraud_detection.prepare --nrows 100000  # time split + fitted pipeline
 python -m fraud_detection.training --model logreg   # baseline, logged to MLflow
 python -m fraud_detection.training --model xgboost
 python -m mlflow ui --backend-store-uri sqlite:///mlflow.db  # compare runs at http://localhost:5000
+python -m fraud_detection.registry register --run-id <run id>  # new version, labelled challenger
+python -m fraud_detection.registry promote --version <N>       # make it the champion
+python -m fraud_detection.registry export --upload             # model + MODEL_CARD.md -> S3 by version
 python -m jupyter lab notebooks/01_eda.ipynb # exploratory analysis
 ```
 
@@ -92,7 +95,6 @@ fraud-detection-mlops/
 │   │   └── simulate_transactions.py # Phase 3: send test transactions to Kinesis
 │   ├── monitoring/drift_detector.py # Phase 5: drift checks and CloudWatch metrics
 │   └── fraud_detection/             # Second pass: the rebuilt, tested package
-├── models/                          # Exported MLP (SavedModel and .h5)
 ├── Dockerfile                       # Lambda container image
 ├── requirements_lambda.txt          # Dependencies baked into the Lambda image
 ├── docs/roadmap.md                  # Second pass: stage-by-stage plan

@@ -200,16 +200,18 @@ streamlit run dashboard/app.py                # open the dashboard
 
 ## Results
 
-**Pending: to be filled in from your own runs.** Scores are on the validation set (the 15% of transactions after the training period), with the alert threshold chosen for the lowest cost at 1 missed fraud = 20 false alarms. The first-pass numbers came from a random split with leakage, so they are not comparable.
+Validation set (days 120–152, 88,581 transactions, 3.43% fraud), full data, one run each with seed 42. The alert threshold is chosen for the lowest cost at 1 missed fraud = 20 false alarms. The first-pass numbers came from a random split with leakage, so they are not comparable.
 
-| Model | Imbalance handling | PR-AUC | ROC-AUC | Precision | Recall | Alert rate |
-|---|---|---|---|---|---|---|
-| Logistic regression | class weights | pending | pending | pending | pending | pending |
-| XGBoost | none | pending | pending | pending | pending | pending |
-| XGBoost | class weights | pending | pending | pending | pending | pending |
-| XGBoost | SMOTE | pending | pending | pending | pending | pending |
+| Model | Imbalance handling | PR-AUC | ROC-AUC | Precision | Recall | Alert rate | Cost (never alerting: 304,200) |
+|---|---|---|---|---|---|---|---|
+| Logistic regression | class weights | 0.405 | 0.849 | 0.169 | 0.663 | 13.4% | 152,055 |
+| **XGBoost** | **none** | **0.607** | **0.925** | 0.232 | **0.777** | 11.5% | **107,035** |
+| XGBoost | class weights | 0.563 | 0.918 | 0.199 | 0.774 | 13.3% | 116,210 |
+| XGBoost | SMOTE | 0.593 | 0.917 | 0.239 | 0.757 | 10.9% | 110,440 |
 
-The PR-AUC of a model that guesses at random equals the fraud rate, about 0.03.
+A model that guesses at random scores a PR-AUC equal to the fraud rate, 0.034.
+
+**Takeaways.** XGBoost beats the logistic regression floor by a wide margin (+0.20 PR-AUC). Rebalancing did not help: with the threshold tuned for cost afterwards, class weights and SMOTE mainly shift scores upward (thresholds 0.32 and 0.05 vs 0.03) without ranking fraud better. The gaps between the XGBoost variants are small enough that they could be run-to-run noise. The test set has not been scored yet; that happens once, for the chosen model, with `--final`. The logistic regression row was run before it got its own scaler (it hit its iteration limit), so it may improve slightly on a rerun.
 
 ## Known Limitations and Next Steps
 

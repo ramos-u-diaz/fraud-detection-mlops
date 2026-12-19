@@ -36,3 +36,10 @@ def test_summarize(local_settings):
     assert summary["fraud_count"] == 2
     assert summary["fraud_rate"] == pytest.approx(0.4)
     assert summary["days_covered"] == pytest.approx(2.0)
+
+
+def test_floats_are_downcast_to_float32(local_settings):
+    df = load_raw(local_settings)
+    assert df["TransactionAmt"].dtype == "float32"
+    assert df["TransactionDT"].dtype == "int64"  # whole numbers are left alone
+    assert load_raw(local_settings, downcast=False)["TransactionAmt"].dtype == "float64"

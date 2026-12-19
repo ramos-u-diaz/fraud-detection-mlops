@@ -5,8 +5,14 @@ build a tiny fake copy of the IEEE-CIS files, so tests never need the real
 600 MB dataset or AWS credentials, and they run in well under a second.
 """
 
+import os
+
 import pandas as pd
 import pytest
+
+# Keep MLflow from phoning home during tests.
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
+os.environ.setdefault("DO_NOT_TRACK", "true")
 
 from fraud_detection.config import Settings
 

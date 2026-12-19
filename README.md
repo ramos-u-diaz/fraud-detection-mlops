@@ -9,11 +9,14 @@ An end-to-end MLOps project that trains fraud detection models on payment transa
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-python -m pip install -e ".[dev,notebook]"  # the fraud_detection package, test tools and Jupyter
+python -m pip install -e ".[dev,train,notebook]"  # package, test tools, training libraries, Jupyter
 python -m pytest                             # run the tests
 python -m ruff check .                       # lint: catch bugs and style problems
 python -m fraud_detection.data               # load a sample of data/raw/ and print a summary
 python -m fraud_detection.prepare --nrows 100000  # time split + fitted pipeline -> data/prepared/
+python -m fraud_detection.training --model logreg   # baseline, logged to MLflow
+python -m fraud_detection.training --model xgboost
+python -m mlflow ui --backend-store-uri sqlite:///mlflow.db  # compare runs at http://localhost:5000
 python -m jupyter lab notebooks/01_eda.ipynb # exploratory analysis
 ```
 
@@ -197,14 +200,16 @@ streamlit run dashboard/app.py                # open the dashboard
 
 ## Results
 
-**Pending.** The full training run has not been done yet; current runs use shortened epochs and tree counts for development. This table will be filled in from MLflow once the full run is complete.
+**Pending: to be filled in from your own runs.** Scores are on the validation set (the 15% of transactions after the training period), with the alert threshold chosen for the lowest cost at 1 missed fraud = 20 false alarms. The first-pass numbers came from a random split with leakage, so they are not comparable.
 
-| Model | AUC-ROC | F1 | Precision | Recall |
-|---|---|---|---|---|
-| XGBoost | pending | pending | pending | pending |
-| MLP (served) | pending | pending | pending | pending |
-| TabNet | pending | pending | pending | pending |
-| Autoencoder | pending | pending | pending | pending |
+| Model | Imbalance handling | PR-AUC | ROC-AUC | Precision | Recall | Alert rate |
+|---|---|---|---|---|---|---|
+| Logistic regression | class weights | pending | pending | pending | pending | pending |
+| XGBoost | none | pending | pending | pending | pending | pending |
+| XGBoost | class weights | pending | pending | pending | pending | pending |
+| XGBoost | SMOTE | pending | pending | pending | pending | pending |
+
+The PR-AUC of a model that guesses at random equals the fraud rate, about 0.03.
 
 ## Known Limitations and Next Steps
 

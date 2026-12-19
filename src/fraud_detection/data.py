@@ -66,16 +66,31 @@ def merge_transactions_identity(
     return merged
 
 
-def load_raw(settings: Settings | None = None, nrows: int | None = None) -> pd.DataFrame:
+def downcast_floats(df: pd.DataFrame) -> pd.DataFrame:
+    """Store decimal columns as float32 instead of float64, halving their memory.
+
+    The full merged table is ~430 columns by ~590k rows: about 2 GB as float64,
+    1 GB as float32. float32 keeps ~7 significant digits, enough for every
+    column here (the largest amount, ~32,000.00, needs 7).
+    """
+    float_cols = df.select_dtypes(include="float64").columns
+    return df.astype(dict.fromkeys(float_cols, "float32"))
+
+
+def load_raw(
+    settings: Settings | None = None, nrows: int | None = None, downcast: bool = True
+) -> pd.DataFrame:
     """Load and merge the raw transaction and identity tables.
 
     nrows limits how many transactions are read. The identity table is read in
     full so that every sampled transaction still finds its identity row.
+    downcast stores decimals as float32 to save memory (see downcast_floats).
     """
     settings = settings or get_settings()
     transactions = read_raw_csv(settings.transaction_file, settings, nrows=nrows)
     identity = read_raw_csv(settings.identity_file, settings)
-    return merge_transactions_identity(transactions, identity, settings.id_column)
+    merged = merge_transactions_identity(transactions, identity, settings.id_column)
+    return downcast_floats(merged) if downcast else merged
 
 
 def summarize(df: pd.DataFrame, settings: Settings | None = None) -> dict:

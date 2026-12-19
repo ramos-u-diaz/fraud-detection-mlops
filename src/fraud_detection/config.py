@@ -29,12 +29,16 @@ class Settings:
     data_source: str = "local"
     local_raw_dir: Path = REPO_ROOT / "data" / "raw"
     local_processed_dir: Path = REPO_ROOT / "data" / "processed"
+    local_prepared_dir: Path = REPO_ROOT / "data" / "prepared"
 
     # AWS
     aws_region: str = "us-east-2"
     bucket_name: str = "fraud-detection-mlops-rd"
     raw_prefix: str = "data/raw"
     processed_prefix: str = "data/processed"
+    # Second-pass outputs go to their own prefix, so the first-pass files that
+    # the live Lambda still loads from data/processed are never overwritten.
+    prepared_prefix: str = "data/prepared"
 
     # Dataset
     transaction_file: str = "train_transaction.csv"
@@ -59,9 +63,13 @@ def get_settings() -> Settings:
         local_processed_dir=Path(
             os.environ.get("FRAUD_LOCAL_PROCESSED_DIR", defaults.local_processed_dir)
         ),
+        local_prepared_dir=Path(
+            os.environ.get("FRAUD_LOCAL_PREPARED_DIR", defaults.local_prepared_dir)
+        ),
         aws_region=os.environ.get("FRAUD_AWS_REGION", defaults.aws_region),
         bucket_name=os.environ.get("FRAUD_BUCKET_NAME", defaults.bucket_name),
         raw_prefix=os.environ.get("FRAUD_RAW_PREFIX", defaults.raw_prefix),
         processed_prefix=os.environ.get("FRAUD_PROCESSED_PREFIX", defaults.processed_prefix),
+        prepared_prefix=os.environ.get("FRAUD_PREPARED_PREFIX", defaults.prepared_prefix),
         random_seed=int(os.environ.get("FRAUD_RANDOM_SEED", defaults.random_seed)),
     )

@@ -13,6 +13,7 @@ python -m pip install -e ".[dev,notebook]"  # the fraud_detection package, test 
 python -m pytest                             # run the tests
 python -m ruff check .                       # lint: catch bugs and style problems
 python -m fraud_detection.data               # load a sample of data/raw/ and print a summary
+python -m fraud_detection.prepare --nrows 100000  # time split + fitted pipeline -> data/prepared/
 python -m jupyter lab notebooks/01_eda.ipynb # exploratory analysis
 ```
 
@@ -208,7 +209,7 @@ streamlit run dashboard/app.py                # open the dashboard
 ## Known Limitations and Next Steps
 
 - `amt_diff_from_card_avg` is set to 0 at inference time; a feature store with per-card history would make it real.
-- The training-time scaler is fit before the train/validation split, which leaks a little validation information.
+- The first-pass `preprocess.py` fits its scaler and card averages before a random train/validation split, which leaks validation information. The second-pass pipeline (`fraud_detection.prepare`) fixes this with a time-based split and a pipeline fitted on training rows only; `preprocess.py` stays until training moves over in stage 4.
 - Drift detection currently checks the fraud-flag rate only; per-feature drift (for example PSI or KS tests) is a natural next step.
 - Tests so far cover config and data loading only; feature engineering and the Lambda handler get tests in later stages.
 

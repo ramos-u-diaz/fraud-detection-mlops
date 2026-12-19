@@ -4,7 +4,7 @@ Run from the repo root, after `python -m fraud_detection.prepare`:
 
     python -m fraud_detection.training --model logreg
     python -m fraud_detection.training --model xgboost
-    python -m fraud_detection.training --model xgboost --imbalance smote
+    python -m fraud_detection.training --model xgboost --imbalance class_weight
     python -m mlflow ui --backend-store-uri sqlite:///mlflow.db   # compare at http://localhost:5000
 
 Two baselines, on purpose:
@@ -16,9 +16,12 @@ Two baselines, on purpose:
 
 Three ways to handle "fraud is rare" (--imbalance), so you can measure which helps:
 
-- none:          train on the data as it is
-- class_weight:  make each fraud row count more in the loss (the default)
+- none:          train on the data as it is (the default; it won, see the README)
+- class_weight:  make each fraud row count more in the loss
 - smote:         add synthetic fraud rows to the training set (first-pass approach)
+
+With the alert threshold tuned for cost afterwards, rebalancing mostly shifts
+scores up without improving how well fraud is ranked, so it rarely helps.
 
 What makes a run reproducible, and so what gets logged with it:
 the code (git commit), the data (the prepared metadata), every setting, and a
@@ -62,11 +65,19 @@ def build_model(model: str, imbalance: str, y_train: np.ndarray, seed: int, n_es
     fraud_ratio = (y_train == 0).sum() / max((y_train == 1).sum(), 1)
     if model == "logreg":
         from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
 
-        return LogisticRegression(
-            class_weight="balanced" if imbalance == "class_weight" else None,
-            max_iter=1_000,
-            random_state=seed,
+        # The category codes from stage 3 are not scaled (they range from -2 to
+        # the number of categories). Trees don't care, but logistic regression
+        # converges slowly on unscaled inputs, so it gets its own scaler.
+        return make_pipeline(
+            StandardScaler(),
+            LogisticRegression(
+                class_weight="balanced" if imbalance == "class_weight" else None,
+                max_iter=2_000,
+                random_state=seed,
+            ),
         )
     if model == "xgboost":
         from xgboost import XGBClassifier
@@ -99,7 +110,7 @@ def resample(X: pd.DataFrame, y: np.ndarray, imbalance: str, seed: int):
 
 def train(
     model_name: str = "xgboost",
-    imbalance: str = "class_weight",
+    imbalance: str = "none",
     prepared_dir: Path | None = None,
     costs: Costs | None = None,
     n_estimators: int = 1_000,
@@ -209,7 +220,7 @@ def format_results(results: dict) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", choices=MODELS, default="xgboost")
-    parser.add_argument("--imbalance", choices=IMBALANCE, default="class_weight")
+    parser.add_argument("--imbalance", choices=IMBALANCE, default="none")
     parser.add_argument("--cost-missed-fraud", type=float, default=Costs.missed_fraud)
     parser.add_argument("--cost-false-alarm", type=float, default=Costs.false_alarm)
     parser.add_argument("--n-estimators", type=int, default=1_000, help="xgboost max trees")

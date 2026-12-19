@@ -28,6 +28,12 @@ dev = [
     "pytest>=8",
     "ruff>=0.6",
 ]
+# Model training and experiment tracking (stage 4).
+train = [
+    "xgboost>=2.0",
+    "mlflow>=2.12",
+    "imbalanced-learn>=0.12",
+]
 # Tools for exploring in notebooks.
 notebook = [
     "jupyter>=1.0",

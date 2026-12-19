@@ -38,7 +38,7 @@ from fraud_detection.preprocessing import build_preprocessor
 from fraud_detection.split import describe_split, time_split
 
 
-def _git_commit() -> str | None:
+def git_commit() -> str | None:
     """The commit the code was run from, so any output can be traced to its code."""
     try:
         return subprocess.check_output(
@@ -76,7 +76,7 @@ def prepare(
 
     metadata = {
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "git_commit": _git_commit(),
+        "git_commit": git_commit(),
         "data_source": settings.data_source,
         "raw_rows": len(raw),
         "min_category_count": min_category_count,

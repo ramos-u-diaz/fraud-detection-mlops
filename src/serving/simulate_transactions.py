@@ -41,6 +41,20 @@ def generate_transaction():
         ]),
     }
 
+def add_identity_fields(transaction):
+    """About a quarter of real transactions come with device/identity data.
+
+    The stage 3 pipeline uses its presence (`has_identity`) and the device
+    fields as features, so the simulator sends them for a similar share.
+    """
+    if random.random() < 0.25:
+        transaction["DeviceType"] = random.choice(["desktop", "mobile"])
+        transaction["DeviceInfo"] = random.choice(["Windows", "iOS Device", "MacOS", "Trident/7.0"])
+        transaction["id_01"] = float(random.choice([0, -5, -10, -20]))
+        transaction["id_02"] = float(random.randint(1, 600_000))
+    return transaction
+
+
 def generate_suspicious_transaction():
     """Generate a transaction with fraud-like characteristics."""
     transaction = generate_transaction()
@@ -76,6 +90,7 @@ def main():
         else:
             transaction = generate_transaction()
             label = "normal"
+        transaction = add_identity_fields(transaction)
         
         response = send_transaction(transaction)
         print(f"Sent {label} transaction {transaction['TransactionID']} "

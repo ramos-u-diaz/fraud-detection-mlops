@@ -34,6 +34,10 @@ train = [
     "mlflow>=3.0",
     "imbalanced-learn>=0.12",
 ]
+# What the scoring Lambda needs on top of the core dependencies (stage 6).
+serving = [
+    "xgboost>=2.0",
+]
 # Tools for exploring in notebooks.
 notebook = [
     "jupyter>=1.0",

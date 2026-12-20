@@ -129,3 +129,10 @@ def test_saved_pipeline_gives_identical_output(fitted, split, tmp_path):
     joblib.dump(fitted, path)
     reloaded = joblib.load(path)
     pd.testing.assert_frame_equal(reloaded.transform(split.test), fitted.transform(split.test))
+
+
+def test_none_and_nan_mean_the_same_missing_value(fitted, split):
+    rows = split.test.head(20)
+    with_none = rows.astype({"card4": object}).assign(card4=None)
+    with_nan = rows.assign(card4=np.nan)
+    pd.testing.assert_frame_equal(fitted.transform(with_none), fitted.transform(with_nan))

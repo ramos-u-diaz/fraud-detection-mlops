@@ -215,3 +215,10 @@ data/prepared/
 mlflow.db
 mlruns/
 tabnet_model.zip
+# Terraform: downloaded plugins and any local state or plan files.
+# The real state lives in S3 (see infra/terraform/versions.tf).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log

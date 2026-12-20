@@ -90,7 +90,12 @@ jobs:
       - name: Build and push the image, tagged with the commit
         if: steps.tag.outputs.build == 'true'
         run: |
-          docker build --platform linux/amd64 -f docker/scoring.Dockerfile -t "${{ steps.tag.outputs.image }}" .
+          # Lambda only accepts a plain Docker image. Newer Docker versions add
+          # provenance/SBOM attestations, which turn the upload into a
+          # multi-part "image index" that Lambda rejects ("media type ... is
+          # not supported"), so they are switched off here.
+          docker build --platform linux/amd64 --provenance=false --sbom=false \
+            -f docker/scoring.Dockerfile -t "${{ steps.tag.outputs.image }}" .
           docker push "${{ steps.tag.outputs.image }}"
 
       - name: Remember the image that is live now

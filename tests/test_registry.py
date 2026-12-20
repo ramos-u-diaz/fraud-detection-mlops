@@ -89,3 +89,15 @@ def test_register_latest_picks_the_newest_run(two_runs, tracking_uri):
         mlflow.MlflowClient(tracking_uri).get_model_version("fraud-detector", version).run_id
         == newest
     )
+
+
+def test_register_works_from_a_fresh_process(two_runs, tracking_uri):
+    """A new terminal has no "active" experiment; register must still find the model."""
+    _, run_b = two_runs
+    mlflow.set_tracking_uri(tracking_uri)
+    mlflow.set_experiment("some-other-experiment")  # like a fresh process: not ours
+    version = registry.register(run_b, tracking_uri)
+    assert (
+        mlflow.MlflowClient(tracking_uri).get_model_version("fraud-detector", version).run_id
+        == run_b
+    )

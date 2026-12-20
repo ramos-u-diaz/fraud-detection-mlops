@@ -72,6 +72,9 @@ def register(run_id: str, tracking_uri: str | None = None) -> str:
         run_id = latest_run_id(tracking_uri)
     run = client.get_run(run_id)
     logged = mlflow.search_logged_models(
+        # Search the run's own experiment. Without this, MLflow only searches
+        # the "active" experiment, which in a fresh process is the default one.
+        experiment_ids=[run.info.experiment_id],
         filter_string=f"source_run_id = '{run_id}' AND name = '{SCORER_ARTIFACT}'",
         output_format="list",
     )

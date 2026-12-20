@@ -49,10 +49,12 @@ def test_training_logs_a_complete_run(prepared, tracking_uri, model, imbalance):
     assert run.data.params["imbalance"] == imbalance
     assert "validation_pr_auc" in run.data.metrics
     assert "git_commit" in run.data.tags
-    artifacts = {
-        a.path for a in mlflow.MlflowClient(tracking_uri).list_artifacts(run.info.run_id, "model")
-    }
-    assert artifacts == {"model/model.joblib", "model/threshold.json"}
+    artifacts = {a.path for a in mlflow.MlflowClient(tracking_uri).list_artifacts(run.info.run_id)}
+    assert {"threshold.json", "data"} <= artifacts
+    # The model itself is a "logged model" linked to the run.
+    assert mlflow.search_logged_models(
+        filter_string=f"source_run_id = '{run.info.run_id}'", output_format="list"
+    )
 
 
 def test_smote_only_adds_training_rows(prepared, tracking_uri):
@@ -91,3 +93,21 @@ def test_same_seed_same_results(prepared, tracking_uri):
         settings=settings,
     )
     assert a["validation"]["pr_auc"] == b["validation"]["pr_auc"]
+
+
+def test_logged_scorer_loads_and_scores_raw_transactions(prepared, tracking_uri):
+    """The MLflow model takes raw transactions and applies the whole pipeline."""
+    out, settings = prepared
+    results = train(
+        "xgboost", "none", out, n_estimators=30, tracking_uri=tracking_uri, settings=settings
+    )
+
+    mlflow.set_tracking_uri(tracking_uri)
+    loaded = mlflow.pyfunc.load_model(f"runs:/{results['run_id']}/fraud_scorer")
+    raw = make_raw(20, seed=7)
+    scored = loaded.predict(raw)
+
+    assert list(scored.columns) == ["fraud_probability", "is_alert"]
+    assert scored["fraud_probability"].between(0, 1).all()
+    threshold = results["validation"]["threshold"]
+    assert (scored["is_alert"] == (scored["fraud_probability"] >= threshold)).all()

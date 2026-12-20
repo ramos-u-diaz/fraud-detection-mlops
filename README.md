@@ -99,6 +99,7 @@ fraud-detection-mlops/
 ├── src/monitoring/drift_detector.py      # drift checks (first pass; rebuilt in stage 8)
 ├── dashboard/app.py            # Streamlit monitoring dashboard
 ├── docker/scoring.Dockerfile   # Lambda image
+├── infra/terraform/            # every AWS resource, as code
 ├── notebooks/01_eda.ipynb      # exploratory analysis
 ├── docs/roadmap.md             # stage-by-stage plan
 ├── pyproject.toml              # package definition and dependencies
@@ -151,14 +152,16 @@ The workflow needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository se
 
 ### AWS resources
 
-| Resource | Name used in code |
-|---|---|
-| S3 bucket | `fraud-detection-mlops-rd` |
-| Kinesis stream | `fraud-transactions` |
-| DynamoDB table (partition key `TransactionID`, string) | `fraud-predictions` |
-| SNS topic with an email subscription | your choice; set its ARN in the Lambda env |
-| ECR repository | `fraud-scoring` |
-| Lambda function (container image, Kinesis trigger) | `fraud-scoring`; its role needs read access to `s3://…/models/fraud-detector/*` |
+All AWS resources (S3 bucket, Kinesis stream, DynamoDB table, SNS topic, ECR repository, Lambda function and its role) are defined with Terraform in [`infra/terraform/`](infra/terraform/README.md). With [Terraform](https://developer.hashicorp.com/terraform/install) installed and the AWS CLI configured:
+
+```bash
+cd infra/terraform
+terraform init
+terraform plan    # preview
+terraform apply   # create or update
+```
+
+The only manual step is subscribing your email address to the SNS alerts topic.
 
 ### End to end
 
@@ -170,7 +173,7 @@ python -m fraud_detection.registry promote --version 1
 python -m fraud_detection.registry export --upload
 # merge serving changes to main (or run the Deploy workflow), then:
 python src/serving/simulate_transactions.py
-streamlit run dashboard/app.py
+python -m streamlit run dashboard/app.py
 ```
 
 ## Results
@@ -194,7 +197,7 @@ A model that guesses at random scores a PR-AUC equal to the fraud rate, 0.034.
 
 - Card statistics are frozen at training time; a feature store with live per-card history would keep them current.
 - Drift detection checks the fraud-flag rate only; per-feature drift and performance on delayed labels come in stage 8.
-- AWS resources are created by hand and CI uses long-lived AWS keys; stage 7 moves both into code and to GitHub OIDC.
+- CI still deploys with long-lived AWS keys, and the Lambda role uses broad AWS-managed policies; stage 7b moves to GitHub OIDC and a least-privilege role.
 
 ## License
 

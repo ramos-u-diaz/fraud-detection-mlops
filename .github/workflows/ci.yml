@@ -50,3 +50,25 @@ jobs:
           docker run --rm --entrypoint python fraud-scoring-v2:ci -c \
             "import fraud_detection.serving, xgboost, sklearn; print('handler imports OK')"
           docker image ls fraud-scoring-v2:ci --format "Image size: {{.Size}}"
+
+  # Check the Terraform code is formatted and valid. This never talks to AWS:
+  # -backend=false skips the state in S3, and validate only checks the code.
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Format check
+        run: terraform fmt -check -recursive
+
+      - name: Validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate

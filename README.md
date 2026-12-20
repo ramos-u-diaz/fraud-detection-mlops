@@ -1,10 +1,10 @@
 # Real-Time Fraud Detection System
 
-An end-to-end MLOps project that trains fraud detection models on payment transactions and scores new transactions in real time on AWS. Transactions stream through Kinesis, a containerized Lambda scores each one with a TensorFlow model, results land in DynamoDB, high-risk transactions trigger an SNS alert, and a Streamlit dashboard shows what the pipeline is doing. Model experiments are tracked in MLflow, drift is monitored with CloudWatch, and every push to `main` rebuilds and redeploys the Lambda through GitHub Actions.
+An end-to-end MLOps project that trains a fraud detection model on payment transactions and scores new transactions in real time on AWS. Transactions stream through Kinesis, a containerized Lambda scores them with the current champion model, results land in DynamoDB, high-risk transactions trigger an SNS alert, and a Streamlit dashboard shows what the pipeline is doing. Training runs are tracked in MLflow, models are versioned in the MLflow Model Registry and S3, and every change to the serving code on `main` is tested, deployed and smoke-tested by GitHub Actions.
 
-> **Second pass in progress.** The project is being rebuilt stage by stage, one pull request at a time. See [docs/roadmap.md](docs/roadmap.md) for the plan. New, tested code lives in the `fraud_detection` package under `src/fraud_detection/`.
+> **Second pass in progress.** The project is being rebuilt stage by stage, one pull request at a time. See [docs/roadmap.md](docs/roadmap.md) for the plan. All pipeline code lives in the tested `fraud_detection` package under `src/fraud_detection/`.
 
-## Quick start (second pass)
+## Quick start
 
 ```bash
 python -m venv .venv
@@ -29,37 +29,34 @@ Settings such as the data source and bucket name live in `src/fraud_detection/co
 
 ```mermaid
 flowchart LR
-    subgraph Offline["Offline: training"]
-        RAW[("S3<br/>data/raw")] --> PRE["preprocess.py<br/>clean, encode, features, SMOTE"]
-        PRE --> PROC[("S3<br/>data/processed<br/>train/val, scaler, encoders")]
-        PROC --> TRAIN["train.py<br/>XGBoost, MLP, TabNet, Autoencoder"]
-        TRAIN --> MLF[("MLflow<br/>runs and metrics")]
-        MLF --> EXP["export_model.py<br/>best MLP"]
-        EXP --> MODEL[("S3<br/>models/")]
+    subgraph Offline["Offline: on your machine"]
+        RAW[("data/raw or S3<br/>IEEE-CIS CSVs")] --> PREP["prepare<br/>time split, fitted pipeline"]
+        PREP --> PD[("data/prepared<br/>train / validation / test")]
+        PD --> TRAIN["training<br/>logreg, XGBoost"]
+        TRAIN --> MLF[("MLflow<br/>runs + scorer model")]
+        MLF --> REG["registry<br/>versions, champion"]
+        REG --> S3M[("S3 models/fraud-detector/vN<br/>+ champion.json")]
     end
 
     subgraph Online["Online: real-time scoring"]
         SIM["simulate_transactions.py"] --> KIN["Kinesis<br/>fraud-transactions"]
-        KIN --> LAM["Lambda (Docker)<br/>fraud-scoring"]
-        MODEL -. loaded at cold start .-> LAM
-        PROC -. scaler + encoders .-> LAM
+        KIN --> LAM["Lambda (container)<br/>fraud-scoring"]
+        S3M -. "champion re-checked every 5 min" .-> LAM
         LAM --> DDB[("DynamoDB<br/>fraud-predictions")]
-        LAM -- "probability ≥ threshold" --> SNS["SNS<br/>email alert"]
+        LAM -- "probability ≥ model threshold" --> SNS["SNS<br/>email alert"]
     end
 
     subgraph Monitor["Monitoring"]
         DDB --> DRIFT["drift_detector.py"]
-        PROC --> DRIFT
-        DRIFT --> CW["CloudWatch<br/>FraudDetection metrics"]
-        DRIFT -- drift alert --> SNS
+        DRIFT --> CW["CloudWatch"]
         DDB --> DASH["Streamlit dashboard"]
         CW --> DASH
     end
 
     subgraph CICD["CI/CD"]
-        GH["push to main"] --> GHA["GitHub Actions"]
-        GHA --> ECR["ECR image"]
-        ECR --> LAM
+        PR["pull request"] --> CI["CI: lint, tests, image build"]
+        MAIN["merge to main"] --> CD["Deploy: tests, image tagged by commit,<br/>smoke test, auto-rollback"]
+        CD --> LAM
     end
 ```
 
@@ -67,15 +64,15 @@ flowchart LR
 
 | Area | Tools |
 |---|---|
-| Data storage | Amazon S3 |
-| Data processing | pandas, NumPy, scikit-learn (LabelEncoder, StandardScaler), imbalanced-learn (SMOTE) |
-| Models | XGBoost, TensorFlow/Keras (MLP and autoencoder), PyTorch TabNet |
-| Experiment tracking | MLflow (local SQLite backend) |
+| Data storage | Amazon S3, Parquet |
+| Data processing | pandas, NumPy, scikit-learn Pipelines |
+| Models | XGBoost, logistic regression (scikit-learn) |
+| Experiment tracking and registry | MLflow (local SQLite backend), Model Registry with aliases |
 | Streaming and serving | Amazon Kinesis, AWS Lambda (container image), Amazon ECR, Docker |
 | Storage of predictions | Amazon DynamoDB |
 | Alerting and monitoring | Amazon SNS, Amazon CloudWatch |
 | Dashboard | Streamlit, Plotly |
-| CI/CD | GitHub Actions |
+| Quality and CI/CD | pytest, ruff, GitHub Actions |
 
 All AWS resources live in `us-east-2`.
 
@@ -83,69 +80,66 @@ All AWS resources live in `us-east-2`.
 
 ```
 fraud-detection-mlops/
-├── .github/workflows/deploy.yml     # CI/CD: build image, push to ECR, update Lambda
-├── dashboard/app.py                 # Streamlit monitoring dashboard
-├── notebooks/00_pipeline_runner.ipynb  # Runs the pipeline steps end to end
-├── src/
-│   ├── features/preprocess.py       # Phase 1: S3 data → cleaned, engineered, balanced data
-│   ├── training/train.py            # Phase 2: train and compare four models in MLflow
-│   ├── serving/
-│   │   ├── export_model.py          # Phase 3: push best MLP from MLflow to S3
-│   │   ├── lambda_function.py       # Phase 3: Kinesis-triggered scoring function
-│   │   └── simulate_transactions.py # Phase 3: send test transactions to Kinesis
-│   ├── monitoring/drift_detector.py # Phase 5: drift checks and CloudWatch metrics
-│   └── fraud_detection/             # Second pass: the rebuilt, tested package
-├── Dockerfile                       # Lambda container image
-├── requirements_lambda.txt          # Dependencies baked into the Lambda image
-├── docs/roadmap.md                  # Second pass: stage-by-stage plan
-├── pyproject.toml                   # Package definition and dependencies
-└── tests/                           # Unit tests (pytest)
+├── .github/workflows/
+│   ├── ci.yml                  # every PR: lint, tests, build the scoring image
+│   └── deploy.yml              # main: test, build, deploy, smoke test, roll back on failure
+├── src/fraud_detection/        # the pipeline, as a tested package
+│   ├── config.py               # settings, overridable with FRAUD_* env vars
+│   ├── data.py                 # load raw CSVs from data/raw or S3
+│   ├── features.py             # stateless features (amount, hour, identity, missing counts)
+│   ├── split.py                # time-based train / validation / test split
+│   ├── preprocessing.py        # fitted pipeline: card stats, encoding, imputing, scaling
+│   ├── prepare.py              # CLI: raw -> data/prepared + preprocessor
+│   ├── evaluate.py             # PR-AUC, ROC-AUC, cost, best threshold
+│   ├── training.py             # CLI: train one model, log to MLflow
+│   ├── scorer.py               # FraudScorer: pipeline + model + threshold
+│   ├── registry.py             # CLI: register, promote, export with model card
+│   └── serving.py              # Lambda handler
+├── src/serving/simulate_transactions.py  # send test transactions to Kinesis
+├── src/monitoring/drift_detector.py      # drift checks (first pass; rebuilt in stage 8)
+├── dashboard/app.py            # Streamlit monitoring dashboard
+├── docker/scoring.Dockerfile   # Lambda image
+├── notebooks/01_eda.ipynb      # exploratory analysis
+├── docs/roadmap.md             # stage-by-stage plan
+├── pyproject.toml              # package definition and dependencies
+└── tests/                      # pytest suite
 ```
 
 ## How It Works
 
-### Phase 1: Data and preprocessing (`src/features/preprocess.py`)
+### 1. Data and features (`data.py`, `features.py`, `split.py`, `preprocessing.py`, `prepare.py`)
 
-The raw data is the IEEE-CIS fraud dataset (`train_transaction.csv` and `train_identity.csv`), stored in `s3://fraud-detection-mlops-rd/data/raw/`. The script:
+The raw data is the IEEE-CIS fraud dataset (`train_transaction.csv` and `train_identity.csv`), read from `data/raw/` or `s3://fraud-detection-mlops-rd/data/raw/` and left-joined on `TransactionID`. `python -m fraud_detection.prepare`:
 
-1. Loads both files from S3 and left-joins them on `TransactionID`, so transactions without identity data are kept.
-2. Fills missing numeric values with the median (robust to the outliers common in fraud data) and missing categoricals with `"Unknown"`.
-3. Label-encodes categorical columns.
-4. Engineers features: log amount, cents portion of the amount, hour of day and day of week from `TransactionDT`, night and weekend flags, and how far the amount is from that card's average.
-5. Scales numeric features and makes a stratified 80/20 train/validation split, so both sets keep the real fraud rate.
-6. Applies SMOTE to the training set only (to a 0.3 fraud-to-legit ratio), so the validation set still reflects reality.
-7. Saves `train.csv`, `val.csv`, the fitted scaler and the encoders to `s3://.../data/processed/`. The Lambda reuses the same scaler and encoders at inference time.
+1. Splits by time: the oldest 70% of transactions for training, the next 15% for validation, the newest 15% for a final test.
+2. Fits one scikit-learn pipeline **on the training rows only**: stateless features (log amount, cents, hour as sin/cos, has-identity flag, missing-value counts), per-card amount statistics (smoothed for rare cards), rare categories grouped, missing numbers filled with the training median, numbers scaled.
+3. Writes `train/validation/test.parquet`, `preprocessor.joblib` and `metadata.json` to `data/prepared/` (and `s3://…/data/prepared/` with `--upload`).
 
-### Phase 2: Training with MLflow (`src/training/train.py`)
+### 2. Training and evaluation (`evaluate.py`, `training.py`)
 
-Four models are trained on the processed data, each in its own MLflow run under the `fraud-detection` experiment, with parameters, metrics and the model artifact logged:
+`python -m fraud_detection.training --model {logreg,xgboost} --imbalance {none,class_weight,smote}` trains one model, scores validation with PR-AUC and ROC-AUC, and picks the alert threshold with the lowest total cost (a missed fraud costs 100, a false alarm 5, as placeholders). `--final` also scores the test set with that threshold. Each run is logged to MLflow with its settings, metrics, git commits and a `fraud_scorer` model that bundles the pipeline, the model and the threshold.
 
-- **XGBoost** baseline with `scale_pos_weight` for class imbalance and early stopping.
-- **MLP** (Keras): 256 → 128 → 64 dense layers with batch norm and dropout, class weights, early stopping on validation AUC.
-- **TabNet** (PyTorch), an attention-based model built for tabular data.
-- **Autoencoder** trained only on legitimate transactions; a high reconstruction error (above the 95th percentile) marks a transaction as anomalous.
+### 3. Model registry (`scorer.py`, `registry.py`)
 
-Each model is scored on AUC-ROC, F1, precision and recall, and the script prints a comparison table and the best model by AUC-ROC. Epoch and tree counts are currently reduced (noted in the code with `# was ...`) to keep runs fast during development.
+`register` turns a run into a numbered version of `fraud-detector` (labelled challenger), `promote` moves the champion label, and `export --upload` writes the champion and a generated `MODEL_CARD.md` to `s3://…/models/fraud-detector/vN/` plus a `champion.json` pointer.
 
-### Phase 3: Real-time scoring (`src/serving/`)
+### 4. Real-time scoring (`serving.py`, `docker/scoring.Dockerfile`)
 
-- `export_model.py` finds the best MLP run in MLflow by AUC-ROC and uploads it to `s3://.../models/`. The MLP was chosen for serving because it is lightweight to load in Lambda.
-- `simulate_transactions.py` sends 20 synthetic transactions to the `fraud-transactions` Kinesis stream, about 20% of them built to look suspicious (large amounts, anonymous email domains, early-morning times).
-- `lambda_function.py` is triggered by Kinesis. On a cold start it loads the SavedModel, scaler and encoders from S3 and keeps them in memory for later invocations. For each record it applies the same feature engineering as training, encodes and scales, scores the transaction, writes the result to the `fraud-predictions` DynamoDB table, and publishes an SNS alert when the probability is at or above `FRAUD_THRESHOLD` (default 0.5).
+The `fraud-scoring` Lambda is triggered by Kinesis. It reads `champion.json`, loads that version's scorer (re-checking the pointer every 5 minutes, so a new champion needs no redeploy), scores each batch with the same pipeline used offline, writes `TransactionID`, `fraud_probability`, `is_fraud`, `threshold_used`, `timestamp` and `model_version` to DynamoDB, and sends an SNS alert for transactions at or above the model's threshold.
 
-The Lambda is configured with environment variables: `BUCKET_NAME`, `MODEL_PREFIX`, `PROCESSED_PREFIX`, `DYNAMODB_TABLE`, `SNS_TOPIC_ARN` and `FRAUD_THRESHOLD`.
+Lambda environment variables: `BUCKET_NAME`, `MODEL_POINTER_KEY` (default `models/fraud-detector/champion.json`), `POINTER_TTL_SECONDS` (default 300), `DYNAMODB_TABLE`, `SNS_TOPIC_ARN`.
 
-### Phase 4: CI/CD with GitHub Actions (`.github/workflows/deploy.yml`)
+### 5. CI/CD (`.github/workflows/`)
 
-Every push to `main` that changes the Lambda's code (`src/serving/lambda_function.py`, `Dockerfile` or `requirements_lambda.txt`) builds the Lambda Docker image, pushes it to the `fraud-scoring` ECR repository, and updates the `fraud-scoring` Lambda to the new image. Other changes, such as docs, notebooks, tests and the `fraud_detection` package, do not trigger a deploy. The workflow can also be started by hand from the Actions tab. The workflow needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
+- **CI** runs on every pull request: ruff, pytest, and a build and smoke test of the scoring image.
+- **Deploy** runs when serving code changes on `main`: tests, a check that a champion exists in S3, an image build tagged with the commit SHA, the Lambda update, and a smoke-test invocation. If the smoke test fails, the previous image is put back automatically.
+- **Rollback by hand:** Actions → *Deploy scoring Lambda* → *Run workflow*, with an earlier commit SHA as `image_tag`.
 
-### Phase 5: Drift detection and monitoring (`src/monitoring/drift_detector.py`)
+The workflow needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
 
-The validation set serves as the reference distribution. The script reads recent predictions from DynamoDB and compares the live fraud-flag rate against the reference fraud rate. A difference above 10 percentage points counts as drift and sends an SNS alert. It also publishes custom metrics to the `FraudDetection` CloudWatch namespace: `FraudFlagRate`, `TotalPredictions`, `AvgFraudProbability` and `FraudRateDrift`.
+### 6. Monitoring and dashboard
 
-### Phase 6: Streamlit dashboard (`dashboard/app.py`)
-
-A live dashboard that reads predictions from DynamoDB and metrics from CloudWatch (refreshing every 30 seconds). It shows headline metrics, the distribution of fraud probabilities, fraud vs legitimate counts, and a table of recent transactions.
+`src/monitoring/drift_detector.py` compares the live fraud-flag rate in DynamoDB with a reference rate and publishes CloudWatch metrics; `dashboard/app.py` shows recent predictions and metrics. Both date from the first pass and are rebuilt in stage 8.
 
 ## Setup
 
@@ -153,51 +147,30 @@ A live dashboard that reads predictions from DynamoDB and metrics from CloudWatc
 
 - Python 3.10 to 3.12 (the Lambda image uses 3.12)
 - An AWS account with the CLI configured (`aws configure`) for `us-east-2`
-- Docker (only needed to build the Lambda image locally)
-- The IEEE-CIS fraud dataset CSVs
+- The IEEE-CIS fraud dataset CSVs in `data/raw/` (or in S3)
 
-### 1. Clone and install
-
-```bash
-git clone https://github.com/ramos-u-diaz/fraud-detection-mlops.git
-cd fraud-detection-mlops
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install pandas numpy scikit-learn imbalanced-learn boto3 xgboost tensorflow torch pytorch-tabnet mlflow streamlit plotly
-```
-
-### 2. Create the AWS resources
+### AWS resources
 
 | Resource | Name used in code |
 |---|---|
 | S3 bucket | `fraud-detection-mlops-rd` |
 | Kinesis stream | `fraud-transactions` |
 | DynamoDB table (partition key `TransactionID`, string) | `fraud-predictions` |
-| SNS topic with an email subscription | your choice, set its ARN in the Lambda env and `drift_detector.py` |
+| SNS topic with an email subscription | your choice; set its ARN in the Lambda env |
 | ECR repository | `fraud-scoring` |
-| Lambda function (container image, Kinesis trigger) | `fraud-scoring` |
+| Lambda function (container image, Kinesis trigger) | `fraud-scoring`; its role needs read access to `s3://…/models/fraud-detector/*` |
 
-Upload `train_transaction.csv` and `train_identity.csv` to `s3://fraud-detection-mlops-rd/data/raw/`.
-
-### 3. Run the pipeline
+### End to end
 
 ```bash
-python src/features/preprocess.py      # Phase 1
-python src/training/train.py           # Phase 2
-mlflow ui --backend-store-uri sqlite:///mlflow.db   # compare runs at http://localhost:5000
-python src/serving/export_model.py     # Phase 3: export best MLP to S3
-```
-
-You can also run these steps from `notebooks/00_pipeline_runner.ipynb`.
-
-### 4. Deploy and test scoring
-
-Push to `main` to let GitHub Actions build and deploy the Lambda (or build and push the Docker image by hand). Then:
-
-```bash
-python src/serving/simulate_transactions.py   # send test transactions
-python src/monitoring/drift_detector.py       # check drift, publish metrics
-streamlit run dashboard/app.py                # open the dashboard
+python -m fraud_detection.prepare
+python -m fraud_detection.training --model xgboost --final
+python -m fraud_detection.registry register --run-id latest
+python -m fraud_detection.registry promote --version 1
+python -m fraud_detection.registry export --upload
+# merge serving changes to main (or run the Deploy workflow), then:
+python src/serving/simulate_transactions.py
+streamlit run dashboard/app.py
 ```
 
 ## Results
@@ -213,14 +186,15 @@ Validation set (days 120–152, 88,581 transactions, 3.43% fraud), full data, on
 
 A model that guesses at random scores a PR-AUC equal to the fraud rate, 0.034.
 
-**Takeaways.** XGBoost beats the logistic regression floor by a wide margin (+0.20 PR-AUC). Rebalancing did not help: with the threshold tuned for cost afterwards, class weights and SMOTE mainly shift scores upward (thresholds 0.32 and 0.05 vs 0.03) without ranking fraud better. The gaps between the XGBoost variants are small enough that they could be run-to-run noise. The test set has not been scored yet; that happens once, for the chosen model, with `--final`. The logistic regression row was run before it got its own scaler (it hit its iteration limit), so it may improve slightly on a rerun.
+**Test set (scored once, for the chosen model).** XGBoost with no rebalancing, registered as `fraud-detector` v1, on the newest 15% of transactions (days 152–182): PR-AUC **0.543**, ROC-AUC 0.905, precision 0.206, recall 0.764, cost 118,180 against 308,300 for never alerting. The drop from validation (0.607) is most likely time drift: the test month is furthest from the training period, which is what monitoring in stage 8 is for.
+
+**Takeaways.** XGBoost beats the logistic regression floor by a wide margin (+0.20 PR-AUC). Rebalancing did not help: with the threshold tuned for cost afterwards, class weights and SMOTE mainly shift scores upward (thresholds 0.32 and 0.05 vs 0.03) without ranking fraud better. The gaps between the XGBoost variants are small enough that they could be run-to-run noise. The logistic regression row was run before it got its own scaler (it hit its iteration limit), so it may improve slightly on a rerun.
 
 ## Known Limitations and Next Steps
 
-- `amt_diff_from_card_avg` is set to 0 at inference time; a feature store with per-card history would make it real.
-- The first-pass `preprocess.py` fits its scaler and card averages before a random train/validation split, which leaks validation information. The second-pass pipeline (`fraud_detection.prepare`) fixes this with a time-based split and a pipeline fitted on training rows only; `preprocess.py` stays until training moves over in stage 4.
-- Drift detection currently checks the fraud-flag rate only; per-feature drift (for example PSI or KS tests) is a natural next step.
-- Tests so far cover config and data loading only; feature engineering and the Lambda handler get tests in later stages.
+- Card statistics are frozen at training time; a feature store with live per-card history would keep them current.
+- Drift detection checks the fraud-flag rate only; per-feature drift and performance on delayed labels come in stage 8.
+- AWS resources are created by hand and CI uses long-lived AWS keys; stage 7 moves both into code and to GitHub OIDC.
 
 ## License
 

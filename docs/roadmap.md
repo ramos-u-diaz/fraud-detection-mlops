@@ -25,4 +25,4 @@ The original scripts keep working until the stage that replaces them.
 
 Stages may be split into more than one pull request if they grow. Stage 6 is split in two: **6a** builds and tests the new handler and image without touching production; **6b** switches the deploy workflow to it, once a champion model has been exported to S3.
 
-The first-pass scripts (`src/features/preprocess.py`, `src/training/train.py`, `src/serving/export_model.py`) stay until stage 6, because the live Lambda still depends on the MLP they produce. They are deleted when the Lambda switches to the second-pass pipeline and model.
+The first-pass scripts (`preprocess.py`, `train.py`, `export_model.py`, `lambda_function.py` and the TensorFlow `Dockerfile`) were removed in stage 6b, when the Lambda switched to the second-pass pipeline and model.

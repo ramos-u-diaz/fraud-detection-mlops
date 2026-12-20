@@ -1,29 +1,63 @@
-name: Deploy Fraud Detection Pipeline
+# CD = continuous deployment. When serving code changes on main, this builds the
+# scoring image, deploys it to the fraud-scoring Lambda, and checks that the
+# deployed Lambda can load the champion model. If that check fails, it puts the
+# previous image back automatically.
+#
+# Rollback by hand: Actions tab -> "Deploy scoring Lambda" -> Run workflow, and
+# enter the commit SHA of an earlier deploy as image_tag. No rebuild happens;
+# the old image is still in ECR under that tag.
+#
+# Note: this deploys *code*. Changing the *model* doesn't need a deploy at all:
+# promote and export a version as champion, and running Lambdas pick it up
+# within POINTER_TTL_SECONDS (5 minutes by default).
+
+name: Deploy scoring Lambda
 
 on:
   push:
     branches: [main]
-    # Only redeploy when something that goes into the Lambda image changes.
-    # Merging a notebook, a test or a new module under src/fraud_detection
-    # no longer rebuilds and redeploys production.
     paths:
-      - 'src/serving/lambda_function.py'
-      - 'Dockerfile'
-      - 'requirements_lambda.txt'
-  # Adds a "Run workflow" button on the Actions tab for a manual deploy.
+      - "src/fraud_detection/**"
+      - "docker/scoring.Dockerfile"
+      - "pyproject.toml"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Redeploy an existing image (a commit SHA) instead of building. Leave empty to build this commit."
+        required: false
+        default: ""
 
 env:
   AWS_REGION: us-east-2
   ECR_REPOSITORY: fraud-scoring
   LAMBDA_FUNCTION: fraud-scoring
+  BUCKET_NAME: fraud-detection-mlops-rd
+  CHAMPION_KEY: models/fraud-detector/champion.json
+
+# Never run two deploys at once.
+concurrency:
+  group: deploy-scoring-lambda
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Same checks as CI. A deploy only happens if they pass.
+  test:
     runs-on: ubuntu-latest
-    
     steps:
-      - name: Checkout code
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev,train]"
+      - run: python -m pytest -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
         uses: actions/checkout@v4
 
       - name: Configure AWS credentials
@@ -33,24 +67,64 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Login to Amazon ECR
+      - name: Log in to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build and push Docker image
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+      - name: Check that a champion model exists in S3
         run: |
-          docker build --platform linux/amd64 -t $ECR_REGISTRY/$ECR_REPOSITORY:latest .
-          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+          if ! aws s3api head-object --bucket "$BUCKET_NAME" --key "$CHAMPION_KEY" > /dev/null; then
+            echo "::error::s3://$BUCKET_NAME/$CHAMPION_KEY not found. Run 'python -m fraud_detection.registry export --upload' first."
+            exit 1
+          fi
+          aws s3 cp "s3://$BUCKET_NAME/$CHAMPION_KEY" -
+
+      - name: Choose the image tag
+        id: tag
+        run: |
+          TAG="${{ github.event.inputs.image_tag }}"
+          if [ -z "$TAG" ]; then TAG="${{ github.sha }}"; echo "build=true" >> "$GITHUB_OUTPUT"; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "image=${{ steps.login-ecr.outputs.registry }}/$ECR_REPOSITORY:$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push the image, tagged with the commit
+        if: steps.tag.outputs.build == 'true'
+        run: |
+          docker build --platform linux/amd64 -f docker/scoring.Dockerfile -t "${{ steps.tag.outputs.image }}" .
+          docker push "${{ steps.tag.outputs.image }}"
+
+      - name: Remember the image that is live now
+        id: previous
+        run: |
+          echo "image=$(aws lambda get-function --function-name "$LAMBDA_FUNCTION" --query Code.ImageUri --output text)" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to Lambda
         run: |
-          aws lambda update-function-code \
-            --function-name ${{ env.LAMBDA_FUNCTION }} \
-            --image-uri ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
-          
-          aws lambda wait function-updated \
-            --function-name ${{ env.LAMBDA_FUNCTION }}
-          
-          echo "Lambda deployed successfully"
+          aws lambda update-function-code --function-name "$LAMBDA_FUNCTION" \
+            --image-uri "${{ steps.tag.outputs.image }}" > /dev/null
+          aws lambda wait function-updated --function-name "$LAMBDA_FUNCTION"
+          echo "Deployed ${{ steps.tag.outputs.image }}"
+
+      - name: Smoke test the deployed Lambda
+        id: smoke
+        run: |
+          # An empty batch makes the handler load the champion from S3 and score
+          # nothing: it proves the image starts, has its dependencies and can
+          # read the model, without writing anything or sending alerts.
+          aws lambda invoke --function-name "$LAMBDA_FUNCTION" \
+            --cli-binary-format raw-in-base64-out --payload '{"Records": []}' \
+            response.json > invoke.json
+          cat invoke.json response.json
+          if grep -q FunctionError invoke.json; then
+            echo "::error::The deployed Lambda failed its smoke test."
+            exit 1
+          fi
+          grep -q '"model_version"' response.json
+
+      - name: Roll back if the smoke test failed
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: |
+          echo "Rolling back to ${{ steps.previous.outputs.image }}"
+          aws lambda update-function-code --function-name "$LAMBDA_FUNCTION" \
+            --image-uri "${{ steps.previous.outputs.image }}" > /dev/null
+          aws lambda wait function-updated --function-name "$LAMBDA_FUNCTION"

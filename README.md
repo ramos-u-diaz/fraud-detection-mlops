@@ -17,8 +17,8 @@ python -m fraud_detection.prepare --nrows 100000  # time split + fitted pipeline
 python -m fraud_detection.training --model logreg   # baseline, logged to MLflow
 python -m fraud_detection.training --model xgboost
 python -m mlflow ui --backend-store-uri sqlite:///mlflow.db  # compare runs at http://localhost:5000
-python -m fraud_detection.registry register --run-id <run id>  # new version, labelled challenger
-python -m fraud_detection.registry promote --version <N>       # make it the champion
+python -m fraud_detection.registry register --run-id latest    # newest run -> new version (challenger)
+python -m fraud_detection.registry promote --version 1         # make version 1 the champion
 python -m fraud_detection.registry export --upload             # model + MODEL_CARD.md -> S3 by version
 python -m jupyter lab notebooks/01_eda.ipynb # exploratory analysis
 ```

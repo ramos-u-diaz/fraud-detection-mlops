@@ -12,7 +12,7 @@ how you roll back. Nothing is retrained or rebuilt; the label just moves.
 Run from the repo root:
 
     python -m fraud_detection.registry list
-    python -m fraud_detection.registry register --run-id <run id from training>
+    python -m fraud_detection.registry register --run-id latest   # or a specific run ID
     python -m fraud_detection.registry promote --version 2
     python -m fraud_detection.registry export            # champion -> models/fraud-detector/v2/
     python -m fraud_detection.registry export --upload   # ... and to S3
@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fraud_detection.config import REPO_ROOT, Settings, get_settings
-from fraud_detection.training import DEFAULT_TRACKING_URI, SCORER_ARTIFACT
+from fraud_detection.training import DEFAULT_TRACKING_URI, EXPERIMENT_NAME, SCORER_ARTIFACT
 
 MODEL_NAME = "fraud-detector"
 CHAMPION, CHALLENGER = "champion", "challenger"
@@ -47,11 +47,29 @@ def _client(tracking_uri: str | None = None):
     return mlflow.MlflowClient()
 
 
+def latest_run_id(tracking_uri: str | None = None) -> str:
+    """The most recent training run, so you don't have to copy its ID by hand."""
+    import mlflow
+
+    _client(tracking_uri)
+    runs = mlflow.search_runs(
+        experiment_names=[EXPERIMENT_NAME], order_by=["start_time DESC"], max_results=1
+    )
+    if runs.empty:
+        raise SystemExit("No training runs yet. Run `python -m fraud_detection.training` first.")
+    return str(runs["run_id"].iloc[0])
+
+
 def register(run_id: str, tracking_uri: str | None = None) -> str:
-    """Add a training run's scorer to the registry as a new version, labelled challenger."""
+    """Add a training run's scorer to the registry as a new version, labelled challenger.
+
+    run_id can be "latest" for the most recent training run.
+    """
     import mlflow
 
     client = _client(tracking_uri)
+    if run_id == "latest":
+        run_id = latest_run_id(tracking_uri)
     run = client.get_run(run_id)
     logged = mlflow.search_logged_models(
         filter_string=f"source_run_id = '{run_id}' AND name = '{SCORER_ARTIFACT}'",
@@ -253,7 +271,7 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="show every version and its aliases")
     p_reg = sub.add_parser("register", help="add a training run as a new version (challenger)")
-    p_reg.add_argument("--run-id", required=True)
+    p_reg.add_argument("--run-id", required=True, help='a run ID, or "latest"')
     p_pro = sub.add_parser("promote", help="make a version the champion")
     p_pro.add_argument("--version", required=True)
     p_exp = sub.add_parser("export", help="write a version and its model card to models/")
@@ -267,6 +285,8 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "register":
         version = register(args.run_id)
         print(f"Registered {MODEL_NAME} v{version} as {CHALLENGER}.")
+        print("To make it the champion, run:")
+        print(f"  python -m fraud_detection.registry promote --version {version}")
     elif args.command == "promote":
         previous = promote(args.version)
         print(f"{MODEL_NAME} v{args.version} is now {CHAMPION} (was: v{previous or '-'}).")

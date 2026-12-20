@@ -1,0 +1,11 @@
+# Keep the Docker build context small: never send data, models or local tooling.
+.git
+data/
+models/
+mlruns/
+mlflow.db
+venv/
+.venv/
+**/__pycache__
+**/*.pyc
+notebooks/

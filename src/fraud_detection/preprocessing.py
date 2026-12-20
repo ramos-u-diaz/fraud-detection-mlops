@@ -123,6 +123,7 @@ class ColumnTyper(_DataFrameTransformer):
     - On transform, adds any column that is absent as all-missing. A live
       transaction from the Lambda carries only a handful of the ~430 columns,
       and the model must still get the same inputs, in the same order.
+    - Treats None and NaN the same way in text columns.
     - Casts types: numbers to float32, and a text column that happens to be empty in one request
       (and so loads as a float) is still treated as text.
     """
@@ -141,7 +142,12 @@ class ColumnTyper(_DataFrameTransformer):
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
         out = X.reindex(columns=self.feature_names_out_)
-        out[self.categorical_columns_] = out[self.categorical_columns_].astype(object)
+        categorical = out[self.categorical_columns_].astype(object)
+        # One spelling of "missing". Python's None and pandas' NaN both mean
+        # "no value", but the encoder treats them as different categories. A
+        # CSV gives NaN, a JSON request with a null gives None: without this,
+        # the same transaction would score differently online and offline.
+        out[self.categorical_columns_] = categorical.where(categorical.notna(), np.nan)
         # float32 halves memory against pandas' default float64. With ~430
         # columns and ~590k rows that is the difference between ~2 GB and ~1 GB
         # per copy, and its 7 significant digits are plenty for these features.

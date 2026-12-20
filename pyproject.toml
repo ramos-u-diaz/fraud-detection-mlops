@@ -34,6 +34,12 @@ train = [
     "mlflow>=3.0",
     "imbalanced-learn>=0.12",
 ]
+# What the scoring Lambda needs on top of the core dependencies (stage 6).
+serving = [
+    # The CPU-only build provides the same `xgboost` module without the
+    # ~1 GB of NVIDIA GPU libraries the regular Linux wheel pulls in.
+    "xgboost-cpu>=2.1",
+]
 # Tools for exploring in notebooks.
 notebook = [
     "jupyter>=1.0",

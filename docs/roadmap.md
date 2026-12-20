@@ -23,6 +23,6 @@ The original scripts keep working until the stage that replaces them.
 | 7 | **Infrastructure as code** | n/a | Define S3, Kinesis, DynamoDB, SNS, ECR and Lambda in code instead of console clicks; GitHub OIDC instead of long-lived AWS keys. |
 | 8 | **Monitoring and retraining** | Per-feature drift (PSI, KS), performance once delayed fraud labels arrive, when drift should trigger retraining. | Scheduled drift job, CloudWatch alarms, a retraining workflow; dashboard updated to show model version and drift. |
 
-Stages may be split into more than one pull request if they grow.
+Stages may be split into more than one pull request if they grow. Stage 6 is split in two: **6a** builds and tests the new handler and image without touching production; **6b** switches the deploy workflow to it, once a champion model has been exported to S3.
 
 The first-pass scripts (`src/features/preprocess.py`, `src/training/train.py`, `src/serving/export_model.py`) stay until stage 6, because the live Lambda still depends on the MLP they produce. They are deleted when the Lambda switches to the second-pass pipeline and model.

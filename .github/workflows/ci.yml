@@ -33,3 +33,20 @@ jobs:
 
       - name: Unit tests (pytest)
         run: python -m pytest -v
+
+  # Build the stage 6 scoring image and check the handler imports inside it.
+  # Nothing is pushed or deployed here; this only proves the image builds.
+  scoring-image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Build the scoring Lambda image
+        run: docker build -f docker/scoring.Dockerfile -t fraud-scoring-v2:ci .
+
+      - name: Smoke test the image
+        run: |
+          docker run --rm --entrypoint python fraud-scoring-v2:ci -c \
+            "import fraud_detection.serving, xgboost, sklearn; print('handler imports OK')"
+          docker image ls fraud-scoring-v2:ci --format "Image size: {{.Size}}"

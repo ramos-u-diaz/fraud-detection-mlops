@@ -267,7 +267,9 @@ def main(argv: list[str] | None = None) -> None:
         final=args.final,
     )
     print(format_results(results))
-    print(f"MLflow run: {results['run_id']}")
+    print(f"\nRun ID: {results['run_id']}")
+    print("To register this run as a new model version, run:")
+    print(f"  python -m fraud_detection.registry register --run-id {results['run_id']}")
 
 
 if __name__ == "__main__":

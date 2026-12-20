@@ -36,7 +36,9 @@ train = [
 ]
 # What the scoring Lambda needs on top of the core dependencies (stage 6).
 serving = [
-    "xgboost>=2.0",
+    # The CPU-only build provides the same `xgboost` module without the
+    # ~1 GB of NVIDIA GPU libraries the regular Linux wheel pulls in.
+    "xgboost-cpu>=2.1",
 ]
 # Tools for exploring in notebooks.
 notebook = [

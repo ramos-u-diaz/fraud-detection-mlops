@@ -6,8 +6,8 @@
 # Compared with the first-pass Dockerfile:
 # - installs the fraud_detection package itself, so the handler runs the same
 #   code that trained and evaluated the model
-# - no TensorFlow: XGBoost and scikit-learn are a small fraction of its size,
-#   which means faster cold starts
+# - no TensorFlow, and the CPU-only XGBoost build: a smaller image loads
+#   faster on a Lambda cold start
 # - the model is NOT baked into the image; the handler loads the champion from
 #   S3, so promoting or rolling back a model needs no new image
 FROM public.ecr.aws/lambda/python:3.12

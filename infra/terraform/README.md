@@ -12,6 +12,7 @@ request, merge, then apply.
 | `streaming.tf` | Kinesis stream and its connection to the Lambda |
 | `serving.tf` | ECR repository, Lambda function, its IAM role and its log group |
 | `alerts.tf` | SNS alerts topic |
+| `github_oidc.tf` | Lets the deploy workflow log in to AWS without stored keys |
 | `imports.tf` | Adopts the resources that were first created by hand |
 | `outputs.tf` | Names printed after an apply |
 
@@ -48,5 +49,11 @@ terraform apply
 ## Not managed here
 
 - The SNS **email subscription**: the address would be published in this public repo.
-- The AWS user or keys you run Terraform with, and the GitHub Actions credentials
-  (stage 7b replaces the stored keys with GitHub OIDC).
+- The AWS user you run Terraform with, and its permissions.
+
+## Permissions at a glance
+
+| Identity | Can do |
+|---|---|
+| Lambda role (`fraud-scoring-lambda-role`) | Read this stream, read models under `models/fraud-detector/`, write to this table, publish to this topic, write its logs |
+| GitHub deploy role (`fraud-github-deploy`) | Push to this ECR repo, read `champion.json`, update and invoke this Lambda. Only usable by this repo's workflows on `main` |

@@ -17,3 +17,8 @@ output "dynamodb_table_name" {
 output "sns_topic_arn" {
   value = aws_sns_topic.alerts.arn
 }
+
+output "github_deploy_role_arn" {
+  description = "Paste into GitHub: Settings > Secrets and variables > Actions > Variables > AWS_DEPLOY_ROLE_ARN"
+  value       = aws_iam_role.github_deploy.arn
+}

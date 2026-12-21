@@ -38,3 +38,9 @@ variable "log_retention_days" {
   type        = number
   default     = 30
 }
+
+variable "github_repository" {
+  description = "The GitHub repository (owner/name) whose deploy workflow may use the deploy role."
+  type        = string
+  default     = "ramos-u-diaz/fraud-detection-mlops"
+}

@@ -13,6 +13,8 @@ What changed from src/serving/lambda_function.py (first pass):
 - Every prediction records the model version that made it, which monitoring
   (stage 8) needs to tell model problems from data problems.
 - AWS clients are passed in, so tests can use fakes instead of real AWS.
+- Stage 8: every scored batch (inputs and scores) is also saved to S3, so
+  monitoring can compare what the model sees live with what it was trained on.
 
 Configuration (Lambda environment variables):
 
@@ -21,17 +23,21 @@ Configuration (Lambda environment variables):
     POINTER_TTL_SECONDS  default 300; how often to check for a new champion
     DYNAMODB_TABLE       default fraud-predictions
     SNS_TOPIC_ARN        optional; alerts are skipped when empty
+    INFERENCE_LOG_PREFIX default monitoring/inference; empty turns the log off
 """
 
 from __future__ import annotations
 
 import base64
+import gzip
 import io
 import json
 import logging
 import os
 import time
+import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import joblib
@@ -55,6 +61,7 @@ class Config:
     pointer_ttl_seconds: str = _env("POINTER_TTL_SECONDS", "300")
     table_name: str = _env("DYNAMODB_TABLE", "fraud-predictions")
     sns_topic_arn: str = _env("SNS_TOPIC_ARN", "")
+    inference_log_prefix: str = _env("INFERENCE_LOG_PREFIX", "monitoring/inference")
 
 
 @dataclass
@@ -108,6 +115,57 @@ def decode_records(records: list[dict]) -> tuple[pd.DataFrame, list[dict], list[
     return pd.DataFrame(rows), meta, failed
 
 
+def log_inference(
+    s3,
+    config: Config,
+    transactions: pd.DataFrame,
+    scores: pd.DataFrame,
+    meta: list[dict],
+    version: str,
+    now: datetime | None = None,
+) -> str | None:
+    """Save one scored batch (inputs + scores) to S3 as gzipped JSON lines.
+
+    One line per transaction: every input field exactly as the model received
+    it, plus the score, the decision and the model version. Drift monitoring
+    (stage 8b) compares these inputs with the training data, and performance
+    monitoring (8c) joins them with fraud labels that arrive weeks later.
+
+    Files are grouped by day (date=YYYY-MM-DD/) so a job can read just the days
+    it needs. Logging must never cost a prediction: any error here is logged
+    and scoring carries on.
+    """
+    if not config.inference_log_prefix:
+        return None
+    now = now or datetime.now(timezone.utc)
+    try:
+        inputs = json.loads(transactions.to_json(orient="records"))
+        lines = []
+        for row, info, (_, score) in zip(inputs, meta, scores.iterrows(), strict=True):
+            lines.append(
+                json.dumps(
+                    {
+                        "inputs": row,
+                        "fraud_probability": round(float(score["fraud_probability"]), 6),
+                        "is_alert": bool(score["is_alert"]),
+                        "model_version": version,
+                        "arrival": info["arrival"],
+                        "scored_at": now.isoformat(),
+                    }
+                )
+            )
+        key = (
+            f"{config.inference_log_prefix}/date={now:%Y-%m-%d}/"
+            f"{now:%H%M%S}-{uuid.uuid4().hex[:8]}.jsonl.gz"
+        )
+        body = gzip.compress(("\n".join(lines) + "\n").encode("utf-8"))
+        s3.put_object(Bucket=config.bucket, Key=key, Body=body)
+        return key
+    except Exception:
+        logger.exception("Could not write the inference log; predictions are unaffected")
+        return None
+
+
 def handle(event: dict, s3, table, sns, config: Config, cache: ModelCache = _cache) -> dict:
     """Score a Kinesis batch, store every prediction, alert on the risky ones."""
     scorer, version = load_champion(s3, config, cache)
@@ -150,8 +208,15 @@ def handle(event: dict, s3, table, sns, config: Config, cache: ModelCache = _cac
                             indent=2,
                         ),
                     )
+    log_key = log_inference(s3, config, transactions, scores, meta, version)
     logger.info("Scored %d transactions with v%s, %d alerts", len(scores), version, alerts)
-    return {"processed": len(scores), "alerts": alerts, "failed": failed, "model_version": version}
+    return {
+        "processed": len(scores),
+        "alerts": alerts,
+        "failed": failed,
+        "model_version": version,
+        "inference_log": log_key,
+    }
 
 
 def lambda_handler(event, context):

@@ -1,6 +1,7 @@
 """Tests for the Lambda handler, with fake AWS services instead of real ones."""
 
 import base64
+import gzip
 import io
 import json
 import math
@@ -35,6 +36,10 @@ class FakeS3:
         assert Bucket == BUCKET
         self.reads.append(Key)
         return {"Body": io.BytesIO(self.objects[Key])}
+
+    def put_object(self, Bucket, Key, Body):
+        assert Bucket == BUCKET
+        self.objects[Key] = Body
 
 
 class FakeTable:
@@ -245,3 +250,54 @@ def test_decode_records_keeps_ids_and_arrival_time():
     assert df.loc[0, "TransactionAmt"] == 1.5
     assert meta == [{"transaction_id": "7", "arrival": "1700000000.0"}]
     assert failed == []
+
+
+# --- inference log (stage 8) --------------------------------------------------
+
+
+def read_log(s3: FakeS3, key: str) -> list[dict]:
+    return [json.loads(line) for line in gzip.decompress(s3.objects[key]).splitlines()]
+
+
+def test_every_scored_batch_is_logged_with_inputs(aws, config):
+    s3, table, sns = aws
+    raw = make_raw(25, seed=7)
+    result = handle(kinesis_event(as_live_payloads(raw)), s3, table, sns, config, ModelCache())
+
+    key = result["inference_log"]
+    assert key.startswith("monitoring/inference/date=") and key.endswith(".jsonl.gz")
+    lines = read_log(s3, key)
+    assert len(lines) == 25
+    first = lines[0]
+    assert first["model_version"] == "1"
+    assert first["inputs"]["TransactionAmt"] == pytest.approx(raw["TransactionAmt"].iloc[0])
+    assert "isFraud" not in first["inputs"]  # the label never reaches the model or the log
+    # The logged scores are the same ones written to DynamoDB.
+    assert [line["fraud_probability"] for line in lines] == [
+        float(item["fraud_probability"]) for item in table.items
+    ]
+
+
+def test_logging_failure_never_blocks_scoring(aws, config):
+    s3, table, sns = aws
+
+    def broken_put(**kwargs):
+        raise PermissionError("AccessDenied")
+
+    s3.put_object = broken_put
+    result = handle(
+        kinesis_event(as_live_payloads(make_raw(10))), s3, table, sns, config, ModelCache()
+    )
+    assert result["processed"] == 10
+    assert result["inference_log"] is None
+    assert len(table.items) == 10
+
+
+def test_inference_log_can_be_switched_off(aws, scorer):
+    s3, table, sns = aws
+    config = Config(bucket=BUCKET, pointer_key=POINTER, inference_log_prefix="")
+    result = handle(
+        kinesis_event(as_live_payloads(make_raw(5))), s3, table, sns, config, ModelCache()
+    )
+    assert result["inference_log"] is None
+    assert not any(k.startswith("monitoring/") for k in s3.objects)

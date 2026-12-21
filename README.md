@@ -49,7 +49,7 @@ flowchart LR
     end
 
     subgraph Monitor["Monitoring"]
-        DDB --> DRIFT["drift_detector.py"]
+        LOG --> DRIFT["monitoring drift<br/>PSI + KS vs training profile"]
         DRIFT --> CW["CloudWatch"]
         DDB --> DASH["Streamlit dashboard"]
         CW --> DASH
@@ -97,8 +97,8 @@ fraud-detection-mlops/
 │   ├── scorer.py               # FraudScorer: pipeline + model + threshold
 │   ├── registry.py             # CLI: register, promote, export with model card
 │   ├── serving.py              # Lambda handler, with inference log
-│   └── replay.py               # CLI: send real held-out transactions to Kinesis
-├── src/monitoring/drift_detector.py      # drift checks (first pass; rebuilt in stage 8)
+│   ├── replay.py               # CLI: send real held-out transactions to Kinesis
+│   └── monitoring.py           # CLI: reference profile and drift report (PSI, KS)
 ├── dashboard/app.py            # Streamlit monitoring dashboard
 ├── docker/scoring.Dockerfile   # Lambda image
 ├── infra/terraform/            # every AWS resource, as code
@@ -144,7 +144,11 @@ The workflow logs in to AWS with GitHub OIDC: no AWS keys are stored in GitHub. 
 
 ### 6. Monitoring and dashboard
 
-`src/monitoring/drift_detector.py` compares the live fraud-flag rate in DynamoDB with a reference rate and publishes CloudWatch metrics; `dashboard/app.py` shows recent predictions and metrics. Both date from the first pass and are rebuilt in stage 8.
+`python -m fraud_detection.monitoring profile` describes the training data for a short list of features (deciles, category shares, missing shares) and the champion's score distribution on the validation period, and saves it to `s3://…/monitoring/reference/vN/profile.json`. Run it once per champion.
+
+`python -m fraud_detection.monitoring drift --days 1` reads the inference log, compares it with that profile and prints a report: PSI per feature (below 0.1 stable, 0.1–0.25 worth a look, above 0.25 a real shift), the KS statistic for numeric features, the score distribution, and the live vs validation alert rate. The report is saved to `s3://…/monitoring/drift/`.
+
+`dashboard/app.py` dates from the first pass and is rebuilt later in stage 8.
 
 ## Setup
 
@@ -200,7 +204,7 @@ A model that guesses at random scores a PR-AUC equal to the fraud rate, 0.034.
 ## Known Limitations and Next Steps
 
 - Card statistics are frozen at training time; a feature store with live per-card history would keep them current.
-- Drift detection checks the fraud-flag rate only; per-feature drift and performance on delayed labels come in stage 8.
+- Drift checks run by hand for now; scheduling, alarms and performance on delayed labels come later in stage 8.
 
 ## License
 

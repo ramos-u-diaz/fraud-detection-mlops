@@ -39,6 +39,12 @@ class Settings:
     # Second-pass outputs go to their own prefix, so the first-pass files that
     # the live Lambda still loads from data/processed are never overwritten.
     prepared_prefix: str = "data/prepared"
+    # Live system (created by infra/terraform). The Lambda gets the same names
+    # through its own environment variables, set by Terraform.
+    stream_name: str = "fraud-transactions"
+    predictions_table: str = "fraud-predictions"
+    # Stage 8: what the live model saw, and the true labels that arrive later.
+    monitoring_prefix: str = "monitoring"
 
     # Dataset
     transaction_file: str = "train_transaction.csv"
@@ -71,5 +77,8 @@ def get_settings() -> Settings:
         raw_prefix=os.environ.get("FRAUD_RAW_PREFIX", defaults.raw_prefix),
         processed_prefix=os.environ.get("FRAUD_PROCESSED_PREFIX", defaults.processed_prefix),
         prepared_prefix=os.environ.get("FRAUD_PREPARED_PREFIX", defaults.prepared_prefix),
+        stream_name=os.environ.get("FRAUD_STREAM_NAME", defaults.stream_name),
+        predictions_table=os.environ.get("FRAUD_PREDICTIONS_TABLE", defaults.predictions_table),
+        monitoring_prefix=os.environ.get("FRAUD_MONITORING_PREFIX", defaults.monitoring_prefix),
         random_seed=int(os.environ.get("FRAUD_RANDOM_SEED", defaults.random_seed)),
     )

@@ -55,6 +55,8 @@ locals {
 
   # Built from the name instead of the resource, so the policy stays valid
   # while enable_streaming is false and the stream does not exist.
+  inference_log_prefix = "monitoring/inference"
+
   kinesis_stream_arn = "arn:aws:kinesis:${var.aws_region}:${data.aws_caller_identity.current.account_id}:stream/${var.project}-transactions"
 }
 
@@ -89,6 +91,14 @@ resource "aws_iam_role_policy" "lambda_scoring" {
         Effect   = "Allow"
         Action   = "s3:GetObject"
         Resource = "${aws_s3_bucket.artifacts.arn}/models/fraud-detector/*"
+      },
+      {
+        # Stage 8: save each scored batch for monitoring. Write-only, and only
+        # under this prefix: the Lambda still cannot change models or data.
+        Sid      = "WriteInferenceLog"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.artifacts.arn}/${local.inference_log_prefix}/*"
       },
       {
         Sid      = "WritePredictions"
@@ -127,10 +137,11 @@ resource "aws_lambda_function" "scoring" {
   # purpose: it travels inside the model bundle, so it always matches the model.
   environment {
     variables = {
-      BUCKET_NAME       = aws_s3_bucket.artifacts.bucket
-      MODEL_POINTER_KEY = "models/fraud-detector/champion.json"
-      DYNAMODB_TABLE    = aws_dynamodb_table.predictions.name
-      SNS_TOPIC_ARN     = aws_sns_topic.alerts.arn
+      BUCKET_NAME          = aws_s3_bucket.artifacts.bucket
+      MODEL_POINTER_KEY    = "models/fraud-detector/champion.json"
+      DYNAMODB_TABLE       = aws_dynamodb_table.predictions.name
+      SNS_TOPIC_ARN        = aws_sns_topic.alerts.arn
+      INFERENCE_LOG_PREFIX = local.inference_log_prefix
     }
   }
 

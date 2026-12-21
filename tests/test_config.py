@@ -23,3 +23,11 @@ def test_unknown_data_source_is_rejected(monkeypatch):
     monkeypatch.setenv("FRAUD_DATA_SOURCE", "ftp")
     with pytest.raises(ValueError, match="FRAUD_DATA_SOURCE"):
         get_settings()
+
+
+def test_live_system_names_have_defaults_and_overrides(monkeypatch):
+    monkeypatch.setenv("FRAUD_STREAM_NAME", "other-stream")
+    settings = get_settings()
+    assert settings.stream_name == "other-stream"
+    assert settings.predictions_table == "fraud-predictions"
+    assert settings.monitoring_prefix == "monitoring"

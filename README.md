@@ -39,11 +39,13 @@ flowchart LR
     end
 
     subgraph Online["Online: real-time scoring"]
-        SIM["simulate_transactions.py"] --> KIN["Kinesis<br/>fraud-transactions"]
+        SIM["replay<br/>real held-out transactions"] --> KIN["Kinesis<br/>fraud-transactions"]
         KIN --> LAM["Lambda (container)<br/>fraud-scoring"]
         S3M -. "champion re-checked every 5 min" .-> LAM
         LAM --> DDB[("DynamoDB<br/>fraud-predictions")]
         LAM -- "probability ≥ model threshold" --> SNS["SNS<br/>email alert"]
+        LAM --> LOG[("S3 monitoring/inference<br/>inputs + scores")]
+        SIM -. "true labels, later" .-> LBL[("S3 monitoring/labels")]
     end
 
     subgraph Monitor["Monitoring"]
@@ -94,8 +96,8 @@ fraud-detection-mlops/
 │   ├── training.py             # CLI: train one model, log to MLflow
 │   ├── scorer.py               # FraudScorer: pipeline + model + threshold
 │   ├── registry.py             # CLI: register, promote, export with model card
-│   └── serving.py              # Lambda handler
-├── src/serving/simulate_transactions.py  # send test transactions to Kinesis
+│   ├── serving.py              # Lambda handler, with inference log
+│   └── replay.py               # CLI: send real held-out transactions to Kinesis
 ├── src/monitoring/drift_detector.py      # drift checks (first pass; rebuilt in stage 8)
 ├── dashboard/app.py            # Streamlit monitoring dashboard
 ├── docker/scoring.Dockerfile   # Lambda image
@@ -126,9 +128,11 @@ The raw data is the IEEE-CIS fraud dataset (`train_transaction.csv` and `train_i
 
 ### 4. Real-time scoring (`serving.py`, `docker/scoring.Dockerfile`)
 
-The `fraud-scoring` Lambda is triggered by Kinesis. It reads `champion.json`, loads that version's scorer (re-checking the pointer every 5 minutes, so a new champion needs no redeploy), scores each batch with the same pipeline used offline, writes `TransactionID`, `fraud_probability`, `is_fraud`, `threshold_used`, `timestamp` and `model_version` to DynamoDB, and sends an SNS alert for transactions at or above the model's threshold.
+The `fraud-scoring` Lambda is triggered by Kinesis. It reads `champion.json`, loads that version's scorer (re-checking the pointer every 5 minutes, so a new champion needs no redeploy), scores each batch with the same pipeline used offline, writes `TransactionID`, `fraud_probability`, `is_fraud`, `threshold_used`, `timestamp` and `model_version` to DynamoDB, and sends an SNS alert for transactions at or above the model's threshold. Each batch's inputs and scores are also saved to `s3://…/monitoring/inference/date=YYYY-MM-DD/` (the inference log), which drift and performance monitoring read. A failure to write the log is logged and never blocks scoring.
 
-Lambda environment variables: `BUCKET_NAME`, `MODEL_POINTER_KEY` (default `models/fraud-detector/champion.json`), `POINTER_TTL_SECONDS` (default 300), `DYNAMODB_TABLE`, `SNS_TOPIC_ARN`.
+Lambda environment variables: `BUCKET_NAME`, `MODEL_POINTER_KEY` (default `models/fraud-detector/champion.json`), `POINTER_TTL_SECONDS` (default 300), `DYNAMODB_TABLE`, `SNS_TOPIC_ARN`, `INFERENCE_LOG_PREFIX` (default `monitoring/inference`; empty turns the log off). Terraform sets them.
+
+`python -m fraud_detection.replay` sends real transactions from the validation or test period (never seen in training) to Kinesis in time order, without their labels. The labels go to `s3://…/monitoring/labels/` instead, standing in for fraud reports that arrive weeks after the transaction.
 
 ### 5. CI/CD (`.github/workflows/`)
 
@@ -172,7 +176,7 @@ python -m fraud_detection.registry register --run-id latest
 python -m fraud_detection.registry promote --version 1
 python -m fraud_detection.registry export --upload
 # merge serving changes to main (or run the Deploy workflow), then:
-python src/serving/simulate_transactions.py
+python -m fraud_detection.replay --n 500
 python -m streamlit run dashboard/app.py
 ```
 

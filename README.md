@@ -136,7 +136,7 @@ Lambda environment variables: `BUCKET_NAME`, `MODEL_POINTER_KEY` (default `model
 - **Deploy** runs when serving code changes on `main`: tests, a check that a champion exists in S3, an image build tagged with the commit SHA, the Lambda update, and a smoke-test invocation. If the smoke test fails, the previous image is put back automatically.
 - **Rollback by hand:** Actions → *Deploy scoring Lambda* → *Run workflow*, with an earlier commit SHA as `image_tag`.
 
-The workflow needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets.
+The workflow logs in to AWS with GitHub OIDC: no AWS keys are stored in GitHub. It assumes the `fraud-github-deploy` role (created by Terraform, see `infra/terraform/github_oidc.tf`), whose ARN is the `AWS_DEPLOY_ROLE_ARN` repository variable.
 
 ### 6. Monitoring and dashboard
 
@@ -197,7 +197,6 @@ A model that guesses at random scores a PR-AUC equal to the fraud rate, 0.034.
 
 - Card statistics are frozen at training time; a feature store with live per-card history would keep them current.
 - Drift detection checks the fraud-flag rate only; per-feature drift and performance on delayed labels come in stage 8.
-- CI still deploys with long-lived AWS keys, and the Lambda role uses broad AWS-managed policies; stage 7b moves to GitHub OIDC and a least-privilege role.
 
 ## License
 

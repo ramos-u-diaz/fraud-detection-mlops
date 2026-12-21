@@ -44,19 +44,18 @@ resource "aws_iam_role" "lambda" {
   })
 }
 
-# These are the same AWS-managed policies the role has today, so this stage
-# changes nothing about permissions. Several are far broader than needed
-# (for example full DynamoDB and SNS access to every table and topic in the
-# account); stage 7b replaces them with a policy scoped to this project only.
+# Least privilege: the Lambda gets exactly what serving.py does, on this
+# project's resources only. Before stage 7b it had full DynamoDB and SNS access
+# to every table and topic in the account (including other projects').
 locals {
   lambda_managed_policies = toset([
+    # Write its own logs to CloudWatch.
     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
-    "arn:aws:iam::aws:policy/AmazonKinesisReadOnlyAccess",
-    "arn:aws:iam::aws:policy/CloudWatchLogsFullAccess",
-    "arn:aws:iam::aws:policy/AmazonSNSFullAccess",
-    "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess",
-    "arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess",
   ])
+
+  # Built from the name instead of the resource, so the policy stays valid
+  # while enable_streaming is false and the stream does not exist.
+  kinesis_stream_arn = "arn:aws:kinesis:${var.aws_region}:${data.aws_caller_identity.current.account_id}:stream/${var.project}-transactions"
 }
 
 resource "aws_iam_role_policy_attachment" "lambda" {
@@ -64,6 +63,47 @@ resource "aws_iam_role_policy_attachment" "lambda" {
 
   role       = aws_iam_role.lambda.name
   policy_arn = each.value
+}
+
+resource "aws_iam_role_policy" "lambda_scoring" {
+  name = "scoring-least-privilege"
+  role = aws_iam_role.lambda.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadTransactionsFromKinesis"
+        Effect   = "Allow"
+        Action   = ["kinesis:GetRecords", "kinesis:GetShardIterator", "kinesis:DescribeStream", "kinesis:DescribeStreamSummary", "kinesis:ListShards"]
+        Resource = local.kinesis_stream_arn
+      },
+      {
+        Sid      = "ListKinesisStreams"
+        Effect   = "Allow"
+        Action   = "kinesis:ListStreams"
+        Resource = "*"
+      },
+      {
+        Sid      = "ReadChampionModel"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.artifacts.arn}/models/fraud-detector/*"
+      },
+      {
+        Sid      = "WritePredictions"
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem", "dynamodb:BatchWriteItem"]
+        Resource = aws_dynamodb_table.predictions.arn
+      },
+      {
+        Sid      = "SendFraudAlerts"
+        Effect   = "Allow"
+        Action   = "sns:Publish"
+        Resource = aws_sns_topic.alerts.arn
+      },
+    ]
+  })
 }
 
 resource "aws_cloudwatch_log_group" "lambda" {
@@ -109,5 +149,5 @@ resource "aws_lambda_function" "scoring" {
     ignore_changes = [image_uri]
   }
 
-  depends_on = [aws_iam_role_policy_attachment.lambda]
+  depends_on = [aws_iam_role_policy_attachment.lambda, aws_iam_role_policy.lambda_scoring]
 }

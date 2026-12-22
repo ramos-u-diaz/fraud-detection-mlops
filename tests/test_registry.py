@@ -101,3 +101,12 @@ def test_register_works_from_a_fresh_process(two_runs, tracking_uri):
         mlflow.MlflowClient(tracking_uri).get_model_version("fraud-detector", version).run_id
         == run_b
     )
+
+
+def test_load_scorer_by_alias(two_runs, tracking_uri):
+    registry.promote("2", tracking_uri)
+    scorer, version = registry.load_scorer("champion", tracking_uri)
+    assert version == "2"
+    assert 0 < scorer.threshold < 1
+    with pytest.raises(SystemExit, match="alias 'nobody'"):
+        registry.load_scorer("nobody", tracking_uri)

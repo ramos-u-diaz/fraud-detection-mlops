@@ -35,3 +35,16 @@ def test_prepare_writes_every_output(raw_frame, tmp_path):
 
     preprocessor = joblib.load(tmp_path / "preprocessor.joblib")
     assert list(preprocessor.get_feature_names_out()) == saved["feature_names"]
+
+
+def test_retraining_split_moves_more_recent_data_into_train(raw_frame, tmp_path):
+    settings = Settings(local_prepared_dir=tmp_path)
+    default = prepare(raw_frame, tmp_path / "a", settings, min_category_count=20)
+    retrain = prepare(
+        raw_frame, tmp_path / "b", settings, min_category_count=20, validation_fraction=0.05
+    )
+    rows = {m: {s["set"]: s for s in meta["split"]} for m, meta in (("a", default), ("b", retrain))}
+    assert retrain["validation_fraction"] == 0.05
+    # Same test month, untouched; more (and newer) rows for training.
+    assert rows["b"]["test"] == rows["a"]["test"]
+    assert rows["b"]["train"]["rows"] > rows["a"]["train"]["rows"]

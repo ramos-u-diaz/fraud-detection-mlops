@@ -44,3 +44,17 @@ variable "github_repository" {
   type        = string
   default     = "ramos-u-diaz/fraud-detection-mlops"
 }
+
+variable "monitoring_email" {
+  description = "Email for model-health alarms (drift, alert rate). Empty = no email. Set it in terraform.tfvars."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "fraud_alert_email" {
+  description = "Email for every individual fraud alert (can be many a day). Empty = no email."
+  type        = string
+  default     = ""
+  sensitive   = true
+}

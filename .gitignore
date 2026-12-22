@@ -221,4 +221,6 @@ tabnet_model.zip
 *.tfstate
 *.tfstate.*
 *.tfplan
+# Local settings such as your email address. Never committed.
+*.tfvars
 crash.log

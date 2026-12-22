@@ -13,6 +13,7 @@ request, merge, then apply.
 | `serving.tf` | ECR repository, Lambda function, its IAM role and its log group |
 | `alerts.tf` | SNS alerts topic |
 | `github_oidc.tf` | Lets the deploy workflow log in to AWS without stored keys |
+| `monitoring.tf` | The daily drift job's role, CloudWatch alarms, and optional email subscriptions |
 | `imports.tf` | Adopts the resources that were first created by hand |
 | `outputs.tf` | Names printed after an apply |
 
@@ -46,9 +47,22 @@ terraform apply -var enable_streaming=false
 terraform apply
 ```
 
+## Email alerts (optional)
+
+Your email address must not go in this public repo, so it lives in
+`infra/terraform/terraform.tfvars`, which git ignores. Create that file with
+either or both lines, then `terraform apply`:
+
+```
+monitoring_email  = "you@example.com"   # model-health alarms: rare
+fraud_alert_email = "you@example.com"   # every fraud alert: can be many a day
+```
+
+AWS emails a confirmation link first. Delete a line (or the file) and apply
+again to stop the emails.
+
 ## Not managed here
 
-- The SNS **email subscription**: the address would be published in this public repo.
 - The AWS user you run Terraform with, and its permissions.
 
 ## Permissions at a glance
@@ -57,3 +71,4 @@ terraform apply
 |---|---|
 | Lambda role (`fraud-scoring-lambda-role`) | Read this stream, read models under `models/fraud-detector/`, write to this table, publish to this topic, write its logs |
 | GitHub deploy role (`fraud-github-deploy`) | Push to this ECR repo, read `champion.json`, update and invoke this Lambda. Only usable by this repo's workflows on `main` |
+| GitHub monitor role (`fraud-github-monitor`) | Read the inference log and reference profiles, write drift reports, send `FraudDetection` metrics. Only usable by this repo's workflows on `main` |

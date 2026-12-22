@@ -9,13 +9,16 @@ Two steps:
 
     python -m fraud_detection.monitoring profile         # once per champion
     python -m fraud_detection.monitoring drift --days 1  # as often as you like
+    python -m fraud_detection.monitoring drift --yesterday --publish  # the daily job
 
 `profile` describes the training data for a handful of features (where the
 deciles fall, how common each category is) plus the champion's score
 distribution, and saves it to s3://<bucket>/monitoring/reference/v<N>/.
 
 `drift` reads the inference log (what the Lambda actually scored), compares it
-with that profile and saves a report to s3://<bucket>/monitoring/drift/.
+with that profile and saves a report to s3://<bucket>/monitoring/drift/. With
+--publish it also sends a few numbers to CloudWatch, where alarms watch them
+(stage 8c; .github/workflows/drift.yml runs this every day).
 
 Two measures per feature:
 
@@ -78,6 +81,8 @@ MISSING = "__missing__"
 OTHER = "__other__"
 MODERATE, SIGNIFICANT = 0.1, 0.25
 MIN_ROWS = 500
+METRIC_NAMESPACE = "FraudDetection"
+METRIC_DIMENSIONS = [{"Name": "Model", "Value": "fraud-detector"}]
 
 
 # --- the two measures -----------------------------------------------------------
@@ -297,6 +302,42 @@ def format_report(report: dict) -> str:
     return "\n".join(lines)
 
 
+# --- CloudWatch metrics -----------------------------------------------------------
+
+
+def metric_data(report: dict | None, live_rows: int) -> list[dict]:
+    """The numbers the alarms watch.
+
+    LiveRows is always sent, so a quiet day is visible as a 0 rather than a gap.
+    The drift numbers are only sent when there were enough rows: PSI on a
+    handful of transactions is mostly noise, and a noisy metric teaches people
+    to ignore its alarm.
+    """
+
+    def metric(name: str, value: float, unit: str = "None") -> dict:
+        return {
+            "MetricName": name,
+            "Dimensions": METRIC_DIMENSIONS,
+            "Value": float(value),
+            "Unit": unit,
+        }
+
+    data = [metric("LiveRows", live_rows, "Count")]
+    if report is not None and report["enough_rows"]:
+        data += [
+            metric("ScorePSI", report["score"]["psi"]),
+            metric("MaxFeaturePSI", report["max_feature_psi"]),
+            metric("AlertRate", report["score"]["alert_rate_live"]),
+        ]
+    return data
+
+
+def publish_metrics(cloudwatch, report: dict | None, live_rows: int) -> list[str]:
+    data = metric_data(report, live_rows)
+    cloudwatch.put_metric_data(Namespace=METRIC_NAMESPACE, MetricData=data)
+    return [d["MetricName"] for d in data]
+
+
 # --- reading the inference log --------------------------------------------------
 
 
@@ -354,14 +395,28 @@ def _profile_command(args, settings: Settings) -> None:
     print(f"Saved s3://{settings.bucket_name}/{key}")
 
 
+def drift_window(args, today: date) -> tuple[date, int]:
+    """Which days to read. --yesterday means the last complete UTC day."""
+    if args.yesterday:
+        return today - timedelta(days=1), 1
+    return (date.fromisoformat(args.date) if args.date else today), args.days
+
+
 def _drift_command(args, settings: Settings) -> None:
     import boto3
 
     s3 = boto3.client("s3", region_name=settings.aws_region)
-    end = date.fromisoformat(args.date) if args.date else datetime.now(timezone.utc).date()
-    live = read_inference_log(s3, settings, log_days(end, args.days))
+    cloudwatch = boto3.client("cloudwatch", region_name=settings.aws_region)
+    end, days = drift_window(args, datetime.now(timezone.utc).date())
+    live = read_inference_log(s3, settings, log_days(end, days))
     if live.empty:
-        raise SystemExit(f"No inference log rows in the {args.days} day(s) up to {end}.")
+        message = f"No inference log rows in the {days} day(s) up to {end} (UTC)."
+        if not args.publish:
+            raise SystemExit(message)
+        # A quiet day is not an error for the daily job: record it and stop.
+        publish_metrics(cloudwatch, None, 0)
+        print(message, "Published LiveRows=0.")
+        return
 
     # Compare each model with its own reference: use the most common version.
     version = str(live["model_version"].mode().iloc[0])
@@ -375,13 +430,16 @@ def _drift_command(args, settings: Settings) -> None:
             "Run: python -m fraud_detection.monitoring profile"
         ) from None
     report = drift_report(json.loads(body), live)
-    report["window"] = {"end": str(end), "days": args.days}
+    report["window"] = {"end": str(end), "days": days}
     print(format_report(report))
 
     now = datetime.now(timezone.utc)
     out_key = f"{settings.monitoring_prefix}/drift/date={now:%Y-%m-%d}/report-{now:%H%M%S}.json"
     s3.put_object(Bucket=settings.bucket_name, Key=out_key, Body=json.dumps(report).encode())
     print(f"\nSaved s3://{settings.bucket_name}/{out_key}")
+    if args.publish:
+        names = publish_metrics(cloudwatch, report, len(live))
+        print(f"Published to CloudWatch ({METRIC_NAMESPACE}): {', '.join(names)}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -392,6 +450,10 @@ def main(argv: list[str] | None = None) -> None:
     drift = commands.add_parser("drift", help="compare the inference log with the reference")
     drift.add_argument("--days", type=int, default=1, help="how many days of log to read")
     drift.add_argument("--date", default=None, help="last day to read (YYYY-MM-DD, UTC)")
+    drift.add_argument(
+        "--yesterday", action="store_true", help="read the last complete UTC day (daily job)"
+    )
+    drift.add_argument("--publish", action="store_true", help="send metrics to CloudWatch")
     args = parser.parse_args(argv)
 
     settings = get_settings()

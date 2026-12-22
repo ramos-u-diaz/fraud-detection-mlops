@@ -221,6 +221,16 @@ def build_profile(
     }
 
 
+def validation_metrics(labels: pd.Series, scores: pd.DataFrame) -> dict:
+    """The champion's metrics on the validation period, as the live baseline."""
+    from fraud_detection.evaluate import decision_metrics, ranking_metrics
+
+    ranking = ranking_metrics(labels, scores["fraud_probability"])
+    decision = decision_metrics(labels, scores["is_alert"].astype(float), threshold=0.5)
+    keep = ("precision", "recall", "alert_rate")
+    return {**ranking, **{k: decision[k] for k in keep}}
+
+
 def profile_key(settings: Settings, version: str) -> str:
     return f"{settings.monitoring_prefix}/reference/v{version}/profile.json"
 
@@ -390,6 +400,10 @@ def _profile_command(args, settings: Settings) -> None:
         model_version=version,
         settings=settings,
     )
+    # What "good" looked like before launch, for the live performance report (8d).
+    profile["validation_metrics"] = validation_metrics(
+        split.validation[settings.target_column], scores
+    )
     key = profile_key(settings, version)
     s3.put_object(Bucket=settings.bucket_name, Key=key, Body=json.dumps(profile).encode())
     print(f"Saved s3://{settings.bucket_name}/{key}")
@@ -447,6 +461,11 @@ def main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     profile = commands.add_parser("profile", help="describe the reference data for the champion")
     profile.add_argument("--nrows", type=int, default=None, help="read only the first N raw rows")
+    perf = commands.add_parser(
+        "performance", help="join delayed fraud labels to logged predictions"
+    )
+    perf.add_argument("--days", type=int, default=30, help="how many days of log to read")
+    perf.add_argument("--publish", action="store_true", help="send metrics to CloudWatch")
     drift = commands.add_parser("drift", help="compare the inference log with the reference")
     drift.add_argument("--days", type=int, default=1, help="how many days of log to read")
     drift.add_argument("--date", default=None, help="last day to read (YYYY-MM-DD, UTC)")
@@ -459,6 +478,10 @@ def main(argv: list[str] | None = None) -> None:
     settings = get_settings()
     if args.command == "profile":
         _profile_command(args, settings)
+    elif args.command == "performance":
+        from fraud_detection.performance import performance_command
+
+        performance_command(args, settings)
     else:
         _drift_command(args, settings)
 

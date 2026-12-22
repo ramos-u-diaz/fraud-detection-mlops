@@ -1,4 +1,4 @@
-# Daily drift check. Every morning this compares yesterday's live traffic (the
+# Daily drift and performance check. Every morning this compares yesterday's live traffic (the
 # inference log in S3) with the champion's training profile, saves a report to
 # S3 and sends a few numbers to CloudWatch, where alarms decide whether a
 # person needs to look (see infra/terraform/monitoring.tf).
@@ -58,3 +58,10 @@ jobs:
           else
             python -m fraud_detection.monitoring drift --yesterday --publish
           fi
+
+      # Stage 8d: how the model did on transactions whose fraud labels have
+      # arrived, over the last 30 days. Runs even if the drift step found no
+      # traffic, since labels for older days can still arrive.
+      - name: Live performance on labeled transactions
+        if: always()
+        run: python -m fraud_detection.monitoring performance --days 30 --publish

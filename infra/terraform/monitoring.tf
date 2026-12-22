@@ -37,23 +37,27 @@ resource "aws_iam_role_policy" "github_monitor" {
         Action   = "s3:ListBucket"
         Resource = aws_s3_bucket.artifacts.arn
         Condition = {
-          StringLike = { "s3:prefix" = ["monitoring/inference/*"] }
+          StringLike = { "s3:prefix" = ["monitoring/inference/*", "monitoring/labels/*"] }
         }
       },
       {
-        Sid    = "ReadInferenceLogAndProfiles"
+        Sid    = "ReadInferenceLogLabelsAndProfiles"
         Effect = "Allow"
         Action = "s3:GetObject"
         Resource = [
           "${aws_s3_bucket.artifacts.arn}/monitoring/inference/*",
+          "${aws_s3_bucket.artifacts.arn}/monitoring/labels/*",
           "${aws_s3_bucket.artifacts.arn}/monitoring/reference/*",
         ]
       },
       {
-        Sid      = "WriteDriftReports"
-        Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.artifacts.arn}/monitoring/drift/*"
+        Sid    = "WriteReports"
+        Effect = "Allow"
+        Action = "s3:PutObject"
+        Resource = [
+          "${aws_s3_bucket.artifacts.arn}/monitoring/drift/*",
+          "${aws_s3_bucket.artifacts.arn}/monitoring/performance/*",
+        ]
       },
       {
         Sid      = "PublishDriftMetrics"
@@ -113,6 +117,25 @@ resource "aws_cloudwatch_metric_alarm" "alert_rate" {
   evaluation_periods  = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 0.25
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.monitoring.arn]
+  ok_actions          = [aws_sns_topic.monitoring.arn]
+}
+
+# Stage 8d: the check that matters most, once labels exist. Recall was about
+# 0.78 on validation and 0.76 on the test month; below 0.6 the model misses
+# noticeably more fraud. Only published when at least 30 frauds have labels.
+resource "aws_cloudwatch_metric_alarm" "live_recall" {
+  alarm_name          = "${var.project}-live-recall"
+  alarm_description   = "Live recall on labeled transactions fell below 0.6 (about 0.78 on validation). Read the latest report under s3://${var.bucket_name}/monitoring/performance/."
+  namespace           = "FraudDetection"
+  metric_name         = "LiveRecall"
+  dimensions          = local.drift_metric_dimensions
+  statistic           = "Minimum"
+  period              = 86400
+  evaluation_periods  = 1
+  comparison_operator = "LessThanThreshold"
+  threshold           = 0.6
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.monitoring.arn]
   ok_actions          = [aws_sns_topic.monitoring.arn]

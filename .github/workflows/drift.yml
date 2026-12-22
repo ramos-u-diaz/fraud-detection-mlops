@@ -1,0 +1,60 @@
+# Daily drift check. Every morning this compares yesterday's live traffic (the
+# inference log in S3) with the champion's training profile, saves a report to
+# S3 and sends a few numbers to CloudWatch, where alarms decide whether a
+# person needs to look (see infra/terraform/monitoring.tf).
+#
+# Run it by hand: Actions tab -> "Daily drift check" -> Run workflow. Leave the
+# inputs empty for yesterday, or pick a last day and a number of days.
+
+name: Daily drift check
+
+on:
+  schedule:
+    - cron: "30 6 * * *" # 06:30 UTC every day (00:30 in Chicago, winter time)
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Last day to check (YYYY-MM-DD, UTC). Empty = yesterday."
+        required: false
+        default: ""
+      days:
+        description: "How many days up to that date"
+        required: false
+        default: "1"
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    # Same OIDC login as the deploy workflow, but a different role that can only
+    # read the monitoring data, write drift reports and send metrics.
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      # Only the core package: no training libraries needed to measure drift.
+      - run: python -m pip install -e .
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_MONITOR_ROLE_ARN }}
+          role-session-name: drift-${{ github.run_id }}
+          aws-region: us-east-2
+
+      - name: Check drift and publish metrics
+        env:
+          DATE: ${{ github.event.inputs.date }}
+          DAYS: ${{ github.event.inputs.days }}
+        run: |
+          if [ -n "$DATE" ]; then
+            python -m fraud_detection.monitoring drift --date "$DATE" --days "${DAYS:-1}" --publish
+          else
+            python -m fraud_detection.monitoring drift --yesterday --publish
+          fi

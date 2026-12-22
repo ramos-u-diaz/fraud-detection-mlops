@@ -84,7 +84,8 @@ All AWS resources live in `us-east-2`.
 fraud-detection-mlops/
 ├── .github/workflows/
 │   ├── ci.yml                  # every PR: lint, tests, build the scoring image
-│   └── deploy.yml              # main: test, build, deploy, smoke test, roll back on failure
+│   ├── deploy.yml              # main: test, build, deploy, smoke test, roll back on failure
+│   └── drift.yml               # daily: drift check, CloudWatch metrics
 ├── src/fraud_detection/        # the pipeline, as a tested package
 │   ├── config.py               # settings, overridable with FRAUD_* env vars
 │   ├── data.py                 # load raw CSVs from data/raw or S3
@@ -148,6 +149,8 @@ The workflow logs in to AWS with GitHub OIDC: no AWS keys are stored in GitHub. 
 
 `python -m fraud_detection.monitoring drift --days 1` reads the inference log, compares it with that profile and prints a report: PSI per feature (below 0.1 stable, 0.1–0.25 worth a look, above 0.25 a real shift), the KS statistic for numeric features, the score distribution, and the live vs validation alert rate. The report is saved to `s3://…/monitoring/drift/`.
 
+Every day at 06:30 UTC, `.github/workflows/drift.yml` runs the drift check on the previous UTC day and sends `LiveRows`, `ScorePSI`, `MaxFeaturePSI` and `AlertRate` to CloudWatch (namespace `FraudDetection`). Two alarms watch them: score PSI at or above 0.25, and an alert rate at or above 25%. They notify the `fraud-monitoring-alerts` SNS topic. The alarms watch the model's outputs rather than individual features, because inputs drift all the time without hurting the model; the report explains *why* when an alarm fires.
+
 `dashboard/app.py` dates from the first pass and is rebuilt later in stage 8.
 
 ## Setup
@@ -204,7 +207,7 @@ A model that guesses at random scores a PR-AUC equal to the fraud rate, 0.034.
 ## Known Limitations and Next Steps
 
 - Card statistics are frozen at training time; a feature store with live per-card history would keep them current.
-- Drift checks run by hand for now; scheduling, alarms and performance on delayed labels come later in stage 8.
+- Drift alarms watch inputs and scores only; performance on delayed labels comes in stage 8d.
 
 ## License
 

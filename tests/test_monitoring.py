@@ -4,6 +4,7 @@ import gzip
 import io
 import json
 from datetime import date
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -15,9 +16,11 @@ from fraud_detection.monitoring import (
     build_profile,
     categorical_shares,
     drift_report,
+    drift_window,
     format_report,
     ks_statistic,
     log_days,
+    metric_data,
     numeric_edges,
     numeric_shares,
     psi,
@@ -167,3 +170,25 @@ def test_reads_only_the_requested_days():
     live = read_inference_log(s3, SETTINGS, days)
     assert live["TransactionAmt"].tolist() == [1, 2, 3]
     assert {"fraud_probability", "is_alert", "model_version"} <= set(live.columns)
+
+
+# --- the daily job ------------------------------------------------------------------
+
+
+def test_yesterday_means_the_last_complete_utc_day():
+    args = SimpleNamespace(yesterday=True, date=None, days=7)
+    assert drift_window(args, date(2026, 1, 10)) == (date(2026, 1, 9), 1)
+    args = SimpleNamespace(yesterday=False, date="2026-01-05", days=3)
+    assert drift_window(args, date(2026, 1, 10)) == (date(2026, 1, 5), 3)
+
+
+def test_metrics_skip_drift_numbers_when_there_are_too_few_rows(profile):
+    raw = make_raw(4_000, seed=11)
+    report = drift_report(profile, live_rows(raw, np.full(len(raw), 0.05)))
+    names = [m["MetricName"] for m in metric_data(report, report["live_rows"])]
+    assert names == ["LiveRows", "ScorePSI", "MaxFeaturePSI", "AlertRate"]
+
+    small = drift_report(profile, live_rows(make_raw(50, seed=3), np.full(50, 0.05)))
+    assert [m["MetricName"] for m in metric_data(small, 50)] == ["LiveRows"]
+    quiet = metric_data(None, 0)
+    assert quiet[0]["Value"] == 0 and quiet[0]["Dimensions"][0]["Value"] == "fraud-detector"

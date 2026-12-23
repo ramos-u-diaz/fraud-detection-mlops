@@ -49,9 +49,12 @@ flowchart LR
     end
 
     subgraph Monitor["Monitoring"]
-        LOG --> DRIFT["monitoring drift<br/>PSI + KS vs training profile"]
-        DRIFT --> CW["CloudWatch"]
-        DDB --> DASH["Streamlit dashboard"]
+        LOG --> DRIFT["daily job: drift + performance<br/>PSI, KS, live recall"]
+        LBL --> DRIFT
+        DRIFT --> CW["CloudWatch<br/>metrics + alarms"]
+        DRIFT --> REP[("S3 monitoring reports")]
+        LOG --> DASH["Streamlit dashboard"]
+        REP --> DASH
         CW --> DASH
     end
 
@@ -101,8 +104,9 @@ fraud-detection-mlops/
 │   ├── replay.py               # CLI: send real held-out transactions to Kinesis
 │   ├── monitoring.py           # CLI: reference profile and drift report (PSI, KS)
 │   ├── performance.py          # live recall, precision, PR-AUC on delayed labels
-│   └── compare.py              # CLI: champion vs challenger on labeled live traffic
-├── dashboard/app.py            # Streamlit monitoring dashboard
+│   ├── compare.py              # CLI: champion vs challenger on labeled live traffic
+│   └── dashboard_data.py       # what the dashboard reads, testable without a browser
+├── dashboard/app.py            # Streamlit model health dashboard (reads S3 + CloudWatch)
 ├── docker/scoring.Dockerfile   # Lambda image
 ├── infra/terraform/            # every AWS resource, as code
 ├── notebooks/01_eda.ipynb      # exploratory analysis
@@ -158,7 +162,7 @@ Every day at 06:30 UTC, `.github/workflows/drift.yml` runs the drift check on th
 
 **Retraining** follows [docs/retraining.md](docs/retraining.md): prepare with more recent months in training (`--validation-fraction 0.05`), train and register a challenger, then `python -m fraud_detection.compare` rescores the same labeled live transactions with both models and gives a recommendation backed by a paired bootstrap. A person promotes; `export --upload` switches the Lambda within 5 minutes.
 
-`dashboard/app.py` dates from the first pass and is rebuilt later in stage 8.
+**The dashboard** (`dashboard/app.py`, `pip install -e ".[dashboard]"`, then `python -m streamlit run dashboard/app.py`) puts it all on one page: which model is live, the three alarms, daily traffic and alert rate, the score distribution and latest alerts, score and feature drift, live recall with its interval against validation, and the latest retraining comparison. It only reads what the pipeline already saved (the inference log, the reports in `monitoring/` and `champion.json`) plus the alarm states, so it computes nothing new and cannot disagree with the daily job. The loading code is in `fraud_detection/dashboard_data.py`, tested without a browser.
 
 ## Setup
 
@@ -191,6 +195,7 @@ python -m fraud_detection.registry promote --version 1
 python -m fraud_detection.registry export --upload
 # merge serving changes to main (or run the Deploy workflow), then:
 python -m fraud_detection.replay --n 500
+pip install -e ".[dashboard]"
 python -m streamlit run dashboard/app.py
 ```
 

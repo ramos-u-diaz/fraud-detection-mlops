@@ -40,6 +40,11 @@ serving = [
     # ~1 GB of NVIDIA GPU libraries the regular Linux wheel pulls in.
     "xgboost-cpu>=2.1",
 ]
+# The model health dashboard (stage 8f): python -m streamlit run dashboard/app.py
+dashboard = [
+    "streamlit>=1.50",
+    "plotly>=5.20",
+]
 # Tools for exploring in notebooks.
 notebook = [
     "jupyter>=1.0",

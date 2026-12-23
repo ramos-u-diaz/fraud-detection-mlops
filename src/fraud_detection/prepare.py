@@ -53,9 +53,21 @@ def prepare(
     out_dir: Path,
     settings: Settings,
     min_category_count: int = 50,
+    validation_fraction: float = 0.15,
+    test_fraction: float = 0.15,
 ) -> dict:
-    """Split, fit the pipeline on train only, transform all three sets, save everything."""
-    split = time_split(raw, time_column=settings.time_column)
+    """Split, fit the pipeline on train only, transform all three sets, save everything.
+
+    The default 70/15/15 split trained the first champion. Retraining (stage 8e)
+    uses a smaller validation share, for example 80/5/15, so the challenger
+    learns from more recent months while the test month stays untouched.
+    """
+    split = time_split(
+        raw,
+        time_column=settings.time_column,
+        validation_fraction=validation_fraction,
+        test_fraction=test_fraction,
+    )
     summary = describe_split(split, settings.target_column)
     print(summary.to_string(float_format=lambda v: f"{v:.4f}"))
 
@@ -80,6 +92,8 @@ def prepare(
         "data_source": settings.data_source,
         "raw_rows": len(raw),
         "min_category_count": min_category_count,
+        "validation_fraction": validation_fraction,
+        "test_fraction": test_fraction,
         "n_features": len(preprocessor.get_feature_names_out()),
         "feature_names": list(preprocessor.get_feature_names_out()),
         "split": summary.reset_index(names="set").to_dict(orient="records"),
@@ -104,12 +118,21 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--nrows", type=int, default=None, help="read only the oldest N rows")
     parser.add_argument("--min-category-count", type=int, default=50)
     parser.add_argument("--upload", action="store_true", help="copy outputs to S3")
+    parser.add_argument("--validation-fraction", type=float, default=0.15)
+    parser.add_argument("--test-fraction", type=float, default=0.15)
     args = parser.parse_args(argv)
 
     settings = get_settings()
     print(f"Loading raw data from: {settings.data_source}")
     raw = load_raw(settings, nrows=args.nrows)
-    prepare(raw, settings.local_prepared_dir, settings, args.min_category_count)
+    prepare(
+        raw,
+        settings.local_prepared_dir,
+        settings,
+        args.min_category_count,
+        validation_fraction=args.validation_fraction,
+        test_fraction=args.test_fraction,
+    )
     if args.upload:
         upload_to_s3(settings.local_prepared_dir, settings)
     print(f"Done. Outputs in {settings.local_prepared_dir}")

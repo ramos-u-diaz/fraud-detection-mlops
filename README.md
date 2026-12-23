@@ -100,12 +100,14 @@ fraud-detection-mlops/
 │   ├── serving.py              # Lambda handler, with inference log
 │   ├── replay.py               # CLI: send real held-out transactions to Kinesis
 │   ├── monitoring.py           # CLI: reference profile and drift report (PSI, KS)
-│   └── performance.py          # live recall, precision, PR-AUC on delayed labels
+│   ├── performance.py          # live recall, precision, PR-AUC on delayed labels
+│   └── compare.py              # CLI: champion vs challenger on labeled live traffic
 ├── dashboard/app.py            # Streamlit monitoring dashboard
 ├── docker/scoring.Dockerfile   # Lambda image
 ├── infra/terraform/            # every AWS resource, as code
 ├── notebooks/01_eda.ipynb      # exploratory analysis
 ├── docs/roadmap.md             # stage-by-stage plan
+├── docs/retraining.md          # when and how to retrain, compare and promote
 ├── pyproject.toml              # package definition and dependencies
 └── tests/                      # pytest suite
 ```
@@ -153,6 +155,8 @@ The workflow logs in to AWS with GitHub OIDC: no AWS keys are stored in GitHub. 
 Every day at 06:30 UTC, `.github/workflows/drift.yml` runs the drift check on the previous UTC day and sends `LiveRows`, `ScorePSI`, `MaxFeaturePSI` and `AlertRate` to CloudWatch (namespace `FraudDetection`). Two alarms watch them: score PSI at or above 0.25, and an alert rate at or above 25%. They notify the `fraud-monitoring-alerts` SNS topic. The alarms watch the model's outputs rather than individual features, because inputs drift all the time without hurting the model; the report explains *why* when an alarm fires.
 
 `python -m fraud_detection.monitoring performance --days 30` joins the fraud labels that have arrived (`monitoring/labels/`) to the logged predictions and reports live recall, precision, PR-AUC and cost next to the champion's validation numbers, with 95% intervals, because live numbers rest on far fewer frauds. The daily job runs it too and publishes `LabeledRows`, plus `LiveRecall`, `LivePrecision` and `LivePRAUC` once at least 30 frauds have labels; an alarm fires if live recall drops below 0.6.
+
+**Retraining** follows [docs/retraining.md](docs/retraining.md): prepare with more recent months in training (`--validation-fraction 0.05`), train and register a challenger, then `python -m fraud_detection.compare` rescores the same labeled live transactions with both models and gives a recommendation backed by a paired bootstrap. A person promotes; `export --upload` switches the Lambda within 5 minutes.
 
 `dashboard/app.py` dates from the first pass and is rebuilt later in stage 8.
 
@@ -211,7 +215,7 @@ A model that guesses at random scores a PR-AUC equal to the fraud rate, 0.034.
 
 - Card statistics are frozen at training time; a feature store with live per-card history would keep them current.
 - Labels come from replay, so they arrive instantly; real fraud labels arrive over weeks, and a real system would wait for them to settle before trusting recall.
-- Retraining is still started by hand; stage 8e adds a retraining workflow.
+- Retraining is started by hand from the [runbook](docs/retraining.md), because it needs the raw data and the local MLflow store; a shared MLflow server and a cloud training job would let it run as a pipeline.
 
 ## License
 

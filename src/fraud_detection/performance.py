@@ -61,9 +61,11 @@ def read_labels(s3, settings: Settings) -> pd.DataFrame:
     if not frames:
         return pd.DataFrame(columns=[settings.id_column, settings.target_column])
     labels = pd.concat(frames, ignore_index=True)
-    return labels.drop_duplicates(settings.id_column, keep="last")[
-        [settings.id_column, settings.target_column]
-    ]
+    # Keep which period each label came from: comparing models (stage 8e) must
+    # skip transactions that a challenger trained on.
+    columns = [settings.id_column, settings.target_column]
+    columns += [c for c in ("period",) if c in labels.columns]
+    return labels.drop_duplicates(settings.id_column, keep="last")[columns]
 
 
 def join_labels(live: pd.DataFrame, labels: pd.DataFrame, settings: Settings) -> pd.DataFrame:

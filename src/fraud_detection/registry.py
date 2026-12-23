@@ -106,6 +106,25 @@ def _alias_version(client, alias: str) -> str | None:
         return None
 
 
+def load_scorer(alias: str, tracking_uri: str | None = None):
+    """Return (scorer, version) for the version behind an alias, straight from the registry."""
+    import tempfile
+
+    import joblib
+    import mlflow
+
+    client = _client(tracking_uri)
+    version = _alias_version(client, alias)
+    if version is None:
+        raise SystemExit(f"No version has the alias '{alias}'.")
+    with tempfile.TemporaryDirectory() as tmp:
+        mlflow.artifacts.download_artifacts(
+            artifact_uri=f"models:/{MODEL_NAME}/{version}", dst_path=tmp
+        )
+        scorer = joblib.load(next(Path(tmp).rglob("scorer.joblib")))
+    return scorer, version
+
+
 def list_versions(tracking_uri: str | None = None) -> list[dict]:
     client = _client(tracking_uri)
     aliases: dict[str, list[str]] = {}

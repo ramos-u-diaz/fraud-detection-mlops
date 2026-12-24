@@ -1,16 +1,18 @@
 # Second pass: rebuilding the project step by step
 
+**Status: complete.** All eight stages below are finished and merged.
+
 The first pass got every piece working end to end: preprocessing, four models in
 MLflow, a Kinesis → Lambda → DynamoDB scoring pipeline, CI/CD, drift checks and a
-dashboard. This second pass goes back to the start and rebuilds each piece the
-way a production ML team would, one small pull request per stage.
+dashboard. The second pass went back to the start and rebuilt each piece the
+way a production ML team would, in small pull requests, stage by stage.
 
-Each stage has two learning goals: one on the **data science** side (is the model
+Each stage had two learning goals: one on the **data science** side (is the model
 honest and useful?) and one on the **ML engineering** side (can the system be
 trusted, repeated and changed safely?).
 
-New code goes into the `fraud_detection` package under `src/fraud_detection/`.
-The original scripts keep working until the stage that replaces them.
+The code lives in the `fraud_detection` package under `src/fraud_detection/`.
+The original scripts kept working until the stage that replaced them.
 
 | # | Stage | Data science goal | ML engineering goal |
 |---|---|---|---|
@@ -23,6 +25,6 @@ The original scripts keep working until the stage that replaces them.
 | 7 | **Infrastructure as code** | n/a | Define S3, Kinesis, DynamoDB, SNS, ECR and Lambda in code instead of console clicks; GitHub OIDC instead of long-lived AWS keys. |
 | 8 | **Monitoring and retraining** | Per-feature drift (PSI, KS), performance once delayed fraud labels arrive, when drift should trigger retraining. | Scheduled drift job, CloudWatch alarms, a retraining workflow; dashboard updated to show model version and drift. |
 
-Stages may be split into more than one pull request if they grow. Stage 6 is split in two: **6a** builds and tests the new handler and image without touching production; **6b** switches the deploy workflow to it, once a champion model has been exported to S3. Stage 7 is split the same way: **7a** describes the existing resources in Terraform and adopts them without recreating anything; **7b** replaces the stored AWS keys in GitHub with OIDC and narrows the Lambda's permissions. Stage 8 has six parts: **8a** logs what the live model sees and replays real held-out transactions (labels arrive separately); **8b** measures drift (PSI, KS) against a reference profile; **8c** runs the checks on a schedule with CloudWatch metrics and an alarm; **8d** tracks performance on delayed labels; **8e** adds the retraining runbook and a champion vs challenger comparison; **8f** rebuilds the dashboard on the saved monitoring reports.
+The larger stages were split into more than one pull request. Stage 6 was split in two: **6a** built and tested the new handler and image without touching production; **6b** switched the deploy workflow to it, once a champion model had been exported to S3. Stage 7 was split the same way: **7a** described the existing resources in Terraform and adopted them without recreating anything; **7b** replaced the stored AWS keys in GitHub with OIDC and narrowed the Lambda's permissions. Stage 8 had six parts: **8a** logged what the live model sees and replayed real held-out transactions (labels arrive separately); **8b** measured drift (PSI, KS) against a reference profile; **8c** ran the checks on a schedule with CloudWatch metrics and an alarm; **8d** tracked performance on delayed labels; **8e** added the [retraining runbook](retraining.md) and a champion vs challenger comparison; **8f** rebuilt the dashboard on the saved monitoring reports.
 
 The first-pass scripts (`preprocess.py`, `train.py`, `export_model.py`, `lambda_function.py` and the TensorFlow `Dockerfile`) were removed in stage 6b, when the Lambda switched to the second-pass pipeline and model.

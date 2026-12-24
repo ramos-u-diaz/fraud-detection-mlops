@@ -39,6 +39,7 @@ jobs:
           cache: pip
 
       # Only the core package: no training libraries needed to measure drift.
+      # The bucket and region come from repository variables, like deploy.yml.
       - run: python -m pip install -e .
 
       - name: Configure AWS credentials (OIDC)
@@ -46,10 +47,12 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_MONITOR_ROLE_ARN }}
           role-session-name: drift-${{ github.run_id }}
-          aws-region: us-east-2
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Check drift and publish metrics
         env:
+          FRAUD_BUCKET_NAME: ${{ vars.BUCKET_NAME }}
+          FRAUD_AWS_REGION: ${{ vars.AWS_REGION }}
           DATE: ${{ github.event.inputs.date }}
           DAYS: ${{ github.event.inputs.days }}
         run: |
@@ -64,4 +67,7 @@ jobs:
       # traffic, since labels for older days can still arrive.
       - name: Live performance on labeled transactions
         if: always()
+        env:
+          FRAUD_BUCKET_NAME: ${{ vars.BUCKET_NAME }}
+          FRAUD_AWS_REGION: ${{ vars.AWS_REGION }}
         run: python -m fraud_detection.monitoring performance --days 30 --publish

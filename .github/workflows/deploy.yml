@@ -28,11 +28,14 @@ on:
         required: false
         default: ""
 
+# Resource names come from repository variables (Settings > Secrets and
+# variables > Actions > Variables), not from this file. Terraform decides the
+# names; `terraform output github_variables` prints the values to paste.
 env:
-  AWS_REGION: us-east-2
-  ECR_REPOSITORY: fraud-scoring
-  LAMBDA_FUNCTION: fraud-scoring
-  BUCKET_NAME: fraud-detection-mlops-rd
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+  LAMBDA_FUNCTION: ${{ vars.LAMBDA_FUNCTION }}
+  BUCKET_NAME: ${{ vars.BUCKET_NAME }}
   CHAMPION_KEY: models/fraud-detector/champion.json
 
 # Never run two deploys at once.
@@ -62,6 +65,19 @@ jobs:
       id-token: write
       contents: read
     steps:
+      - name: Check the repository variables are set
+        run: |
+          missing=""
+          for name in AWS_DEPLOY_ROLE_ARN AWS_REGION ECR_REPOSITORY LAMBDA_FUNCTION BUCKET_NAME; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository variables:$missing. Run 'terraform output github_variables' and add them under Settings > Secrets and variables > Actions > Variables."
+            exit 1
+          fi
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+
       - name: Check out the code
         uses: actions/checkout@v4
 

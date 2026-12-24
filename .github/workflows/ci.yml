@@ -43,13 +43,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build the scoring Lambda image
-        run: docker build -f docker/scoring.Dockerfile -t fraud-scoring-v2:ci .
+        run: docker build -f docker/scoring.Dockerfile -t fraud-scoring:ci .
 
       - name: Smoke test the image
         run: |
-          docker run --rm --entrypoint python fraud-scoring-v2:ci -c \
+          docker run --rm --entrypoint python fraud-scoring:ci -c \
             "import fraud_detection.serving, xgboost, sklearn; print('handler imports OK')"
-          docker image ls fraud-scoring-v2:ci --format "Image size: {{.Size}}"
+          docker image ls fraud-scoring:ci --format "Image size: {{.Size}}"
 
   # Check the Terraform code is formatted and valid. This never talks to AWS:
   # -backend=false skips the state in S3, and validate only checks the code.

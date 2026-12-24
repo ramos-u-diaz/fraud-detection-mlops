@@ -207,7 +207,6 @@ marimo/_lsp/
 __marimo__/
 
 data/raw/
-data/processed/
 data/prepared/
 # Model files live in the MLflow registry and S3 by version, not in git.
 /models/

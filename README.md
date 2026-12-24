@@ -148,7 +148,7 @@ Lambda environment variables: `BUCKET_NAME`, `MODEL_POINTER_KEY` (default `model
 - **Deploy** runs when serving code changes on `main`: tests, a check that a champion exists in S3, an image build tagged with the commit SHA, the Lambda update, and a smoke-test invocation. If the smoke test fails, the previous image is put back automatically.
 - **Rollback by hand:** Actions → *Deploy scoring Lambda* → *Run workflow*, with an earlier commit SHA as `image_tag`.
 
-The workflow logs in to AWS with GitHub OIDC: no AWS keys are stored in GitHub. It assumes the `fraud-github-deploy` role (created by Terraform, see `infra/terraform/github_oidc.tf`), whose ARN is the `AWS_DEPLOY_ROLE_ARN` repository variable.
+The workflow logs in to AWS with GitHub OIDC: no AWS keys are stored in GitHub. It assumes the `fraud-github-deploy` role (created by Terraform, see `infra/terraform/github_oidc.tf`), whose ARN is the `AWS_DEPLOY_ROLE_ARN` repository variable. The workflows hard-code no resource names either: region, bucket, ECR repository and Lambda name are repository variables too, and `terraform output github_variables` prints every value to paste.
 
 ### 6. Monitoring and dashboard
 

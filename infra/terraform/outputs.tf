@@ -27,3 +27,15 @@ output "github_monitor_role_arn" {
   description = "Paste into GitHub: Settings > Secrets and variables > Actions > Variables > AWS_MONITOR_ROLE_ARN"
   value       = aws_iam_role.github_monitor.arn
 }
+
+output "github_variables" {
+  description = "Repository variables the GitHub workflows read. Add each under Settings > Secrets and variables > Actions > Variables."
+  value = {
+    AWS_REGION           = var.aws_region
+    BUCKET_NAME          = aws_s3_bucket.artifacts.bucket
+    ECR_REPOSITORY       = aws_ecr_repository.scoring.name
+    LAMBDA_FUNCTION      = aws_lambda_function.scoring.function_name
+    AWS_DEPLOY_ROLE_ARN  = aws_iam_role.github_deploy.arn
+    AWS_MONITOR_ROLE_ARN = aws_iam_role.github_monitor.arn
+  }
+}

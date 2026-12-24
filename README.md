@@ -2,7 +2,7 @@
 
 An end-to-end MLOps project that trains a fraud detection model on payment transactions and scores new transactions in real time on AWS. Transactions stream through Kinesis, a containerized Lambda scores them with the current champion model, results land in DynamoDB, high-risk transactions trigger an SNS alert, and a Streamlit dashboard shows what the pipeline is doing. Training runs are tracked in MLflow, models are versioned in the MLflow Model Registry and S3, and every change to the serving code on `main` is tested, deployed and smoke-tested by GitHub Actions.
 
-> **Second pass in progress.** The project is being rebuilt stage by stage, one pull request at a time. See [docs/roadmap.md](docs/roadmap.md) for the plan. All pipeline code lives in the tested `fraud_detection` package under `src/fraud_detection/`.
+> **How it was built.** A first pass got every piece working end to end. A second pass, now complete, rebuilt each piece in eight stages of small pull requests; [docs/roadmap.md](docs/roadmap.md) describes what each stage set out to do. All pipeline code lives in the tested `fraud_detection` package under `src/fraud_detection/`.
 
 ## Quick start
 
@@ -110,7 +110,7 @@ fraud-detection-mlops/
 ├── docker/scoring.Dockerfile   # Lambda image
 ├── infra/terraform/            # every AWS resource, as code
 ├── notebooks/01_eda.ipynb      # exploratory analysis
-├── docs/roadmap.md             # stage-by-stage plan
+├── docs/roadmap.md             # how the project was built, stage by stage
 ├── docs/retraining.md          # when and how to retrain, compare and promote
 ├── pyproject.toml              # package definition and dependencies
 └── tests/                      # pytest suite
@@ -214,7 +214,7 @@ Validation set (days 120–152, 88,581 transactions, 3.43% fraud), full data, on
 
 A model that guesses at random scores a PR-AUC equal to the fraud rate, 0.034.
 
-**Test set (scored once, for the chosen model).** XGBoost with no rebalancing, registered as `fraud-detector` v1, on the newest 15% of transactions (days 152–182): PR-AUC **0.543**, ROC-AUC 0.905, precision 0.206, recall 0.764, cost 118,180 against 308,300 for never alerting. The drop from validation (0.607) is most likely time drift: the test month is furthest from the training period, which is what monitoring in stage 8 is for.
+**Test set (scored once, for the chosen model).** XGBoost with no rebalancing, registered as `fraud-detector` v1, on the newest 15% of transactions (days 152–182): PR-AUC **0.543**, ROC-AUC 0.905, precision 0.206, recall 0.764, cost 118,180 against 308,300 for never alerting. The drop from validation (0.607) is most likely time drift: the test month is furthest from the training period, which is what the daily drift and performance monitoring is for.
 
 **Takeaways.** XGBoost beats the logistic regression floor by a wide margin (+0.20 PR-AUC). Rebalancing did not help: with the threshold tuned for cost afterwards, class weights and SMOTE mainly shift scores upward (thresholds 0.32 and 0.05 vs 0.03) without ranking fraud better. The gaps between the XGBoost variants are small enough that they could be run-to-run noise. The logistic regression row was run before it got its own scaler (it hit its iteration limit), so it may improve slightly on a rerun.
 

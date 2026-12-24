@@ -43,6 +43,8 @@ from decimal import Decimal
 import joblib
 import pandas as pd
 
+from fraud_detection.scorer import library_versions, version_mismatches
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
@@ -89,7 +91,29 @@ def load_champion(s3, config: Config, cache: ModelCache = _cache, now: float | N
         body = s3.get_object(Bucket=config.bucket, Key=pointer["scorer_key"])["Body"].read()
         cache.scorer = joblib.load(io.BytesIO(body))
         cache.version = str(pointer["version"])
+        warn_on_version_mismatch(cache.scorer, cache.version)
     return cache.scorer, cache.version
+
+
+def warn_on_version_mismatch(scorer, version: str) -> list[str]:
+    """Log a warning if the model was saved with other library versions than these.
+
+    Scoring carries on: a mismatch usually still works, but it is no longer
+    the exact model that was tested. The fix is to pin constraints.txt to the
+    training versions (or retrain with the pinned ones) and redeploy.
+    """
+    saved = getattr(scorer, "info", {}).get("library_versions")
+    if not saved:
+        return []
+    mismatches = version_mismatches(saved, library_versions())
+    if mismatches:
+        logger.warning(
+            "fraud-detector v%s was saved with different library versions: %s. "
+            "Pin constraints.txt to the training versions and redeploy.",
+            version,
+            ", ".join(mismatches),
+        )
+    return mismatches
 
 
 def decode_records(records: list[dict]) -> tuple[pd.DataFrame, list[dict], list[str]]:

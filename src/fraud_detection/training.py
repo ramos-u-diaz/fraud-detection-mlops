@@ -46,7 +46,7 @@ import pandas as pd
 from fraud_detection.config import REPO_ROOT, Settings, get_settings
 from fraud_detection.evaluate import Costs, best_threshold, decision_metrics, ranking_metrics
 from fraud_detection.prepare import git_commit
-from fraud_detection.scorer import FraudScorer, FraudScorerPyfunc
+from fraud_detection.scorer import FraudScorer, FraudScorerPyfunc, library_versions
 
 MODELS = ("logreg", "xgboost")
 IMBALANCE = ("none", "class_weight", "smote")
@@ -194,6 +194,7 @@ def train(
             threshold=threshold,
             info={
                 "run_id": run.info.run_id,
+                "library_versions": library_versions(),
                 "model": model_name,
                 "imbalance": imbalance,
                 "costs": vars(costs),
@@ -222,10 +223,7 @@ def train(
 
 def _serving_requirements() -> list[str]:
     """Libraries (pinned to the versions used now) needed to load the scorer."""
-    from importlib.metadata import version
-
-    packages = ["scikit-learn", "pandas", "numpy", "xgboost", "joblib"]
-    return [f"{p}=={version(p)}" for p in packages]
+    return [f"{name}=={v}" for name, v in library_versions().items()]
 
 
 def _loggable(value) -> bool:

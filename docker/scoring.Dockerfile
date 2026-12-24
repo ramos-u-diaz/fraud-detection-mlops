@@ -13,10 +13,11 @@
 FROM public.ecr.aws/lambda/python:3.12
 
 # Dependencies first, in their own layer, so code-only changes rebuild fast.
-COPY pyproject.toml README.md ${LAMBDA_TASK_ROOT}/
+COPY pyproject.toml README.md constraints.txt ${LAMBDA_TASK_ROOT}/
 RUN mkdir -p ${LAMBDA_TASK_ROOT}/src/fraud_detection \
     && touch ${LAMBDA_TASK_ROOT}/src/fraud_detection/__init__.py \
-    && pip install --no-cache-dir "${LAMBDA_TASK_ROOT}[serving]"
+    && pip install --no-cache-dir "${LAMBDA_TASK_ROOT}[serving]" \
+       -c ${LAMBDA_TASK_ROOT}/constraints.txt
 
 COPY src/fraud_detection ${LAMBDA_TASK_ROOT}/src/fraud_detection
 RUN pip install --no-cache-dir --no-deps --force-reinstall "${LAMBDA_TASK_ROOT}"

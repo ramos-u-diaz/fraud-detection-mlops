@@ -20,6 +20,7 @@ on:
       - "src/fraud_detection/**"
       - "docker/scoring.Dockerfile"
       - "pyproject.toml"
+      - "constraints.txt"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
     inputs:
@@ -53,7 +54,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: python -m pip install -e ".[dev,train]"
+      - run: python -m pip install -e ".[dev,train]" -c constraints.txt
       - run: python -m pytest -q
 
   deploy:

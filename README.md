@@ -9,7 +9,7 @@ An end-to-end MLOps project that trains a fraud detection model on payment trans
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-python -m pip install -e ".[dev,train,notebook]"  # package, test tools, training libraries, Jupyter
+python -m pip install -e ".[dev,train,notebook]" -c constraints.txt  # same library versions as the Lambda
 python -m pytest                             # run the tests
 python -m ruff check .                       # lint: catch bugs and style problems
 python -m fraud_detection.data               # load a sample of data/raw/ and print a summary
@@ -148,6 +148,8 @@ Lambda environment variables: `BUCKET_NAME`, `MODEL_POINTER_KEY` (default `model
 - **Deploy** runs when serving code changes on `main`: tests, a check that a champion exists in S3, an image build tagged with the commit SHA, the Lambda update, and a smoke-test invocation. If the smoke test fails, the previous image is put back automatically.
 - **Rollback by hand:** Actions → *Deploy scoring Lambda* → *Run workflow*, with an earlier commit SHA as `image_tag`.
 
+**Library versions:** `constraints.txt` pins the exact versions of scikit-learn, XGBoost, NumPy, pandas and joblib. The scoring image, CI and your training environment all install with it, because a pickled model is only guaranteed to behave the same with the versions it was saved with. CI fails if the image drifts from it, and the Lambda logs a warning if a model was saved with other versions.
+
 The workflow logs in to AWS with GitHub OIDC: no AWS keys are stored in GitHub. It assumes the `fraud-github-deploy` role (created by Terraform, see `infra/terraform/github_oidc.tf`), whose ARN is the `AWS_DEPLOY_ROLE_ARN` repository variable. The workflows hard-code no resource names either: region, bucket, ECR repository and Lambda name are repository variables too, and `terraform output github_variables` prints every value to paste.
 
 ### 6. Monitoring and dashboard
@@ -162,7 +164,7 @@ Every day at 06:30 UTC, `.github/workflows/drift.yml` runs the drift check on th
 
 **Retraining** follows [docs/retraining.md](docs/retraining.md): prepare with more recent months in training (`--validation-fraction 0.05`), train and register a challenger, then `python -m fraud_detection.compare` rescores the same labeled live transactions with both models and gives a recommendation backed by a paired bootstrap. A person promotes; `export --upload` switches the Lambda within 5 minutes.
 
-**The dashboard** (`dashboard/app.py`, `pip install -e ".[dashboard]"`, then `python -m streamlit run dashboard/app.py`) puts it all on one page: which model is live, the three alarms, daily traffic and alert rate, the score distribution and latest alerts, score and feature drift, live recall with its interval against validation, and the latest retraining comparison. It only reads what the pipeline already saved (the inference log, the reports in `monitoring/` and `champion.json`) plus the alarm states, so it computes nothing new and cannot disagree with the daily job. The loading code is in `fraud_detection/dashboard_data.py`, tested without a browser.
+**The dashboard** (`dashboard/app.py`, `python -m pip install -e ".[dashboard]"`, then `python -m streamlit run dashboard/app.py`) puts it all on one page: which model is live, the three alarms, daily traffic and alert rate, the score distribution and latest alerts, score and feature drift, live recall with its interval against validation, and the latest retraining comparison. It only reads what the pipeline already saved (the inference log, the reports in `monitoring/` and `champion.json`) plus the alarm states, so it computes nothing new and cannot disagree with the daily job. The loading code is in `fraud_detection/dashboard_data.py`, tested without a browser.
 
 ## Setup
 
@@ -195,7 +197,7 @@ python -m fraud_detection.registry promote --version 1
 python -m fraud_detection.registry export --upload
 # merge serving changes to main (or run the Deploy workflow), then:
 python -m fraud_detection.replay --n 500
-pip install -e ".[dashboard]"
+python -m pip install -e ".[dashboard]"
 python -m streamlit run dashboard/app.py
 ```
 

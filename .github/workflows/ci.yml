@@ -24,7 +24,7 @@ jobs:
           cache: pip
 
       - name: Install the package, training libraries and test tools
-        run: python -m pip install -e ".[dev,train]"
+        run: python -m pip install -e ".[dev,train]" -c constraints.txt
 
       - name: Lint (ruff)
         run: |
@@ -49,6 +49,13 @@ jobs:
         run: |
           docker run --rm --entrypoint python fraud-scoring:ci -c \
             "import fraud_detection.serving, xgboost, sklearn; print('handler imports OK')"
+          # The image must have exactly the versions in constraints.txt.
+          docker run --rm --entrypoint python -v "$PWD/constraints.txt:/tmp/c.txt:ro" fraud-scoring:ci -c \
+            "from fraud_detection.scorer import library_versions, version_mismatches; \
+          pins = dict(l.split('==') for l in open('/tmp/c.txt').read().split() if '==' in l); \
+          pins = {k: v for k, v in pins.items() if not k.endswith('-cpu')}; \
+          bad = version_mismatches(pins, library_versions()); \
+          print('versions match constraints.txt' if not bad else bad); raise SystemExit(bool(bad))"
           docker image ls fraud-scoring:ci --format "Image size: {{.Size}}"
 
   # Check the Terraform code is formatted and valid. This never talks to AWS:

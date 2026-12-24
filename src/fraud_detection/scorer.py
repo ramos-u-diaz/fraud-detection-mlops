@@ -28,6 +28,35 @@ except ImportError:  # pragma: no cover
     _PythonModel = object
 
 
+# The libraries a pickled scorer depends on. A pickle is only guaranteed to
+# load and predict the same way with the exact versions it was saved with.
+SCORER_LIBRARIES = ("scikit-learn", "xgboost", "numpy", "pandas", "joblib")
+
+
+def library_versions() -> dict[str, str]:
+    """Installed versions of SCORER_LIBRARIES (xgboost-cpu counts as xgboost)."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    found = {}
+    for name in SCORER_LIBRARIES:
+        for candidate in (name, f"{name}-cpu"):
+            try:
+                found[name] = version(candidate)
+                break
+            except PackageNotFoundError:
+                continue
+    return found
+
+
+def version_mismatches(saved: dict[str, str], installed: dict[str, str]) -> list[str]:
+    """Human-readable differences, e.g. 'xgboost 3.0.2 -> 3.5.0'."""
+    return [
+        f"{name} {saved[name]} -> {installed.get(name, 'missing')}"
+        for name in sorted(saved)
+        if installed.get(name) != saved[name]
+    ]
+
+
 @dataclass
 class FraudScorer:
     preprocessor: object  # the fitted stage 3 Pipeline

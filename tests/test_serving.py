@@ -301,3 +301,22 @@ def test_inference_log_can_be_switched_off(aws, scorer):
     )
     assert result["inference_log"] is None
     assert not any(k.startswith("monitoring/") for k in s3.objects)
+
+
+def test_version_mismatch_is_logged_but_does_not_block(caplog):
+    from types import SimpleNamespace
+
+    from fraud_detection.scorer import library_versions
+    from fraud_detection.serving import warn_on_version_mismatch
+
+    same = SimpleNamespace(info={"library_versions": library_versions()})
+    assert warn_on_version_mismatch(same, "1") == []
+
+    older = SimpleNamespace(info={"library_versions": {"xgboost": "0.0.1"}})
+    with caplog.at_level("WARNING"):
+        mismatches = warn_on_version_mismatch(older, "1")
+    assert mismatches and mismatches[0].startswith("xgboost 0.0.1 -> ")
+    assert "different library versions" in caplog.text
+
+    # Models saved before versions were recorded are not checked.
+    assert warn_on_version_mismatch(SimpleNamespace(info={}), "1") == []

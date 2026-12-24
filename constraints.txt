@@ -1,0 +1,18 @@
+# Exact versions of the libraries the saved model (scorer.joblib) depends on.
+#
+# A pickled model is only guaranteed to load and predict the same way with
+# the versions it was saved with. The scoring image installs with these
+# constraints, so production runs exactly the model that was tested.
+#
+# Use them when training too, so a new model is saved with the same versions:
+#     python -m pip install -e ".[dev,train]" -c constraints.txt
+#
+# To upgrade: change a version here, reinstall, retrain and re-export the
+# champion, then merge (the deploy rebuilds the image). The Lambda logs a
+# warning if a model was saved with other versions than it runs.
+joblib==1.5.3
+numpy==2.0.2
+pandas==2.3.3
+scikit-learn==1.5.2
+xgboost==3.2.0
+xgboost-cpu==3.2.0
